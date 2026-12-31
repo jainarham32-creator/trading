@@ -111,6 +111,13 @@ create table public.ema_state (
   updated_at timestamptz not null default now()
 );
 
+-- ---------- price_history (one row per user, jsonb — Nifty 750 adjusted closes/volumes for Technical Scans; migration 009) ----------
+create table public.price_history (
+  user_id    uuid primary key references auth.users(id) on delete cascade,
+  state      jsonb not null default '{}'::jsonb,  -- { "lastDate":"..", "dates":[<=252], "s": { "RELIANCE": {"c":[<=252 closes], "v":[<=50 volumes]}, ... } }
+  updated_at timestamptz not null default now()
+);
+
 -- ---------- market_breadth_history (date-keyed, auto-updated — see nse-market-data skill) ----------
 create table public.market_breadth_history (
   user_id            uuid not null references auth.users(id) on delete cascade,
@@ -148,6 +155,7 @@ alter table public.market_regime         enable row level security;
 alter table public.ema_state             enable row level security;
 alter table public.market_breadth_history enable row level security;
 alter table public.watchlist             enable row level security;
+alter table public.price_history         enable row level security;
 
 create policy "trades_select_own" on public.trades
   for select using (auth.uid() = user_id);
@@ -192,6 +200,15 @@ create policy "ema_state_insert_own" on public.ema_state
 create policy "ema_state_update_own" on public.ema_state
   for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "ema_state_delete_own" on public.ema_state
+  for delete using (auth.uid() = user_id);
+
+create policy "price_history_select_own" on public.price_history
+  for select using (auth.uid() = user_id);
+create policy "price_history_insert_own" on public.price_history
+  for insert with check (auth.uid() = user_id);
+create policy "price_history_update_own" on public.price_history
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "price_history_delete_own" on public.price_history
   for delete using (auth.uid() = user_id);
 
 create policy "market_breadth_history_select_own" on public.market_breadth_history

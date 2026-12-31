@@ -239,6 +239,59 @@ function computeBreadthUpdate(resp, priorState) {
   };
 }
 
+// ---- price_history (Technical Scans) — keep in sync by hand with applyPriceDay()/ensurePriceHistoryCurrent()
+// in index.html. Up to 252 split/bonus/dividend-adjusted closes + 50 volumes per Nifty 750 stock. NSE adjusts
+// PREV_CLOSE on the ex-date of a corporate action, so a PREV_CLOSE that differs from our stored last close
+// means the stored series is rescaled by that ratio. ----
+const PH_DAYS = 252, PH_VOL = 50;
+// Next CALENDAR day: NSE holds occasional weekend special sessions (Budget day, Muhurat trading) that a weekday-only walk would skip.
+function nextDayIso(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+function applyPriceDay(ph, resp) {
+  if (!resp || !resp.closes || !resp.date || (ph.lastDate && resp.date <= ph.lastDate)) return false;
+  Object.keys(ph.s).forEach((sym) => {
+    const e = ph.s[sym], lastC = e.c[e.c.length - 1], px = resp.closes[sym];
+    if (px == null) { e.c.push(lastC); e.v.push(0); }
+    else {
+      const prev = resp.prevCloses ? resp.prevCloses[sym] : null;
+      if (prev && lastC && Math.abs(prev / lastC - 1) > 0.0005) {
+        const f = prev / lastC;
+        for (let i = 0; i < e.c.length; i++) e.c[i] = Math.round(e.c[i] * f * 1000) / 1000;
+      }
+      e.c.push(px);
+      e.v.push(resp.volumes && resp.volumes[sym] != null ? resp.volumes[sym] : 0);
+    }
+    if (e.c.length > PH_DAYS) e.c.shift();
+    if (e.v.length > PH_VOL) e.v.shift();
+  });
+  ph.dates.push(resp.date);
+  if (ph.dates.length > PH_DAYS) ph.dates.shift();
+  ph.lastDate = resp.date;
+  return true;
+}
+// Applies every missing trading day up to `bhav.date`, in order. A weekday with no file / NSE's duplicate
+// holiday file is a holiday (skipped); any other failure stops the catch-up so no silent gap is left.
+async function updatePriceHistoryForUser(supabase, userId, bhav, bhavCache, log) {
+  const { data, error } = await supabase.from('price_history').select('state').eq('user_id', userId).maybeSingle();
+  if (error) { log.push(`${userId}: price_history unavailable (${error.message})`); return; }
+  const ph = data && data.state;
+  if (!ph || !ph.s || !ph.lastDate) { log.push(`${userId}: price_history not seeded yet — skipped`); return; }
+  let d = nextDayIso(ph.lastDate), applied = 0, guard = 0;
+  while (d <= bhav.date && guard++ < 15) {
+    let b = d === bhav.date ? bhav : bhavCache.get(d);
+    if (!b) { b = await fetchBhavcopy(new Date(d + 'T00:00:00Z')); bhavCache.set(d, b); }
+    if (b.closes) { if (applyPriceDay(ph, b)) applied++; }
+    else if (!/market closed|HTTP 404/i.test(b.error || '')) { log.push(`${userId}: price_history catch-up stopped at ${d}: ${b.error}`); break; }
+    d = nextDayIso(d);
+  }
+  if (!applied) { log.push(`${userId}: price_history already current (${ph.lastDate})`); return; }
+  const { error: upErr } = await supabase.from('price_history').upsert({ user_id: userId, state: ph, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  log.push(`${userId}: price_history +${applied} day(s) → ${ph.lastDate}${upErr ? ` — error: ${upErr.message}` : ''}`);
+}
+
 module.exports = async (req, res) => {
   if (req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
     res.status(401).json({ error: 'unauthorized' });
@@ -287,8 +340,14 @@ module.exports = async (req, res) => {
     return;
   }
 
+  const bhavCache = new Map();   // dates already fetched this run (shared across users)
   for (const user of usersData.users) {
     const userId = user.id;
+    try {
+      await updatePriceHistoryForUser(supabase, userId, bhav, bhavCache, log);
+    } catch (e) {
+      log.push(`${userId}: price_history FAILED — ${e.message || e}`);
+    }
     try {
       const { data: stateRow } = await supabase.from('ema_state').select('state').eq('user_id', userId).maybeSingle();
       const priorState = stateRow ? stateRow.state : {};

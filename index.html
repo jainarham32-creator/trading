@@ -247,7 +247,27 @@
   .news-item a:hover{color:var(--amber);}
   .news-item .src{color:var(--text-dim); font-size:10px; margin-top:2px;}
   .trend-row{display:flex; justify-content:space-between; font-size:12px; padding:3px 0;}
-  .study-section{font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--amber-dim); margin-bottom:4px;}
+  .scans-head{display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; margin-bottom:14px;}
+  .scans-title{font-size:22px; font-weight:bold; letter-spacing:0.3px;}
+  .scans-filters{display:flex; gap:12px; flex-wrap:wrap;}
+  .scans-filters label{display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; font-size:12px;}
+  .scans-filters input{width:70px; padding:4px 6px; font-size:13px;}
+  .scan-cats{display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap;}
+  .scan-cats button{margin:0; background:transparent; color:var(--text-dim); border:1px solid var(--line); padding:5px 12px; font-size:11px;}
+  .scan-cats button.active{background:var(--amber); color:#161408; border-color:var(--amber);}
+  .scan-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:12px;}
+  .scan-card{background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:14px; cursor:pointer; display:flex; flex-direction:column; gap:8px; transition:border-color .15s;}
+  .scan-card:hover{border-color:var(--amber-dim);}
+  .scan-card-top{display:flex; justify-content:space-between; gap:8px; align-items:flex-start;}
+  .scan-name{font-weight:bold; font-size:14px;}
+  .scan-bias{font-size:10px; font-weight:bold; text-transform:uppercase; letter-spacing:0.4px; padding:1px 7px; border-radius:3px; white-space:nowrap; border:1px solid;}
+  .bias-bull{color:var(--green); border-color:var(--green);}
+  .bias-bear{color:var(--red); border-color:var(--red);}
+  .bias-neutral{color:var(--text-dim); border-color:var(--line);}
+  .scan-count{font-size:18px; font-weight:bold;}
+  .scan-new{font-size:10px; font-weight:bold; text-transform:uppercase; letter-spacing:0.4px; color:var(--green); border:1px solid var(--green); border-radius:3px; padding:0 5px; margin-left:6px; vertical-align:middle;}
+  .scan-rule{font-size:12px; color:var(--text-dim); line-height:1.45; flex:1;}
+  .scan-card-foot{text-align:right; min-height:16px;}  .study-section{font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--amber-dim); margin-bottom:4px;}
   .study-row{display:flex; align-items:center; gap:8px; margin:8px 0; font-size:13px; flex-wrap:wrap;}
   .study-row label{display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; font-size:13px; color:var(--text);}
   .study-row input[type=checkbox]{width:auto;}
@@ -413,6 +433,7 @@
   <div class="tab active" data-view="regime">Market Regime</div>
   <div class="tab" data-view="journal">Journal</div>
   <div class="tab" data-view="stocks">Stocks</div>
+  <div class="tab" data-view="scans">Technical Scans</div>
   <div class="tab" data-view="rsstudy">RS Filter Study</div>
 </div>
 
@@ -545,6 +566,10 @@
     </div>
   </div>
 
+  <!-- TECHNICAL SCANS -->
+  <div class="view" id="view-scans">
+    <div id="scans-root"></div>
+  </div>
   <!-- RS FILTER STUDY -->
   <div class="view" id="view-rsstudy">
     <div class="paged-layout rsstudy-layout">
@@ -898,6 +923,7 @@ sb.auth.onAuthStateChange((event, newSession)=>{
     loadAllData();
   } else {
     trades = []; rules = emptyRules(); capital = emptyCapital(); watchlist = [];
+    priceHistory = null; scanResults = null; emaStateCache = null;   // never show a previous account's price data
     document.getElementById('app').style.display = 'none';
     document.getElementById('recoverygate').style.display = 'none';
     document.getElementById('authgate').style.display = '';
@@ -966,6 +992,7 @@ function onTabShown(view){
   // the stock table needs emaStateCache), plus its own news fetch.
   if(view==='stocks'){ fetchRegimeLive(); updateBreadthIfNeeded(); fetchNews(); initStocksTab(); }
   if(view==='rsstudy'){ initRsStudy(); }
+  if(view==='scans'){ initScans(); }
 }
 document.querySelectorAll('.tab').forEach(t=>{
   t.addEventListener('click', ()=>{
@@ -3020,6 +3047,553 @@ async function afterBreadthUpdate(){
   await maybeAutoSaveRegime();
 }
 
+// ---------- Technical Scans ----------
+// Fixed-rule pattern scans over the Nifty 750 (Nifty Total Market): each scan is a precise, numeric
+// definition (below) evaluated on stored daily closes — no chart-drawing, no judgement. Every
+// threshold lives in SCAN_CONFIG, and each card's tooltip text is generated from it.
+//
+// DATA: `price_history` (migration 009) holds up to 252 split/bonus/dividend-ADJUSTED closes and 50
+// volumes per stock. It is extended once per trading day (api/cron-breadth.js after the close, and
+// by this tab on open — catch-up loop below). The history is CLOSE-ONLY: no opens/highs/lows are
+// stored, so every "high", "low", "depth" and "base" here is measured on closing prices, and the
+// candlestick scans (which need OHLC) are deliberately not included.
+const SCAN_CONFIG = {
+  stage2:    { nearHighPct: 25 },
+  golden:    { lookback: 3 },
+  breakout:  { lookback: 3, minAgeSessions: 21, minHistory: 120 },
+  tightHigh: { minWeeks: 2, maxWeeks: 8, withinPct: 8, nearHighPct: 5 },
+  pullback:  { risePct: 6, lookbackSessions: 30, risingOver: 10, bandPct: 2 },
+  reclaim:   { lookback: 3, belowSessions: 20 },
+  threeWT:   { gapSessions: 5, tolPct: 1.5, nearHighPct: 5, risePct: 25, riseLookback: 120 },
+  flatBase:  { minWeeks: 5, maxWeeks: 13, maxDepthPct: 15, runPct: 20, runLookback: 120, baseHighNearPct: 10 },
+  vcp:       { window: 130, riseLookback: 126, risePct: 20, swingPct: 3, minContractions: 2, maxContractions: 4, lastMaxDepthPct: 10, pivotWithinPct: 3, minBaseSessions: 8, maxBelowPeakPct: 15 },
+  htf:       { window: 60, withinSessions: 40, doubleRatio: 1.9, holdPct: 25, minFlagSessions: 3 },
+  bullFlag:  { peakWindow: 30, poleSessions: 25, runPct: 15, minFlag: 3, maxFlag: 20, maxGiveBackFrac: 0.5, channelPct: 10 },
+  darvas:    { window: 60, minHold: 3, maxDepthPct: 20 },
+  stage4:    { supportSessions: 63, lookback: 6, fallingOver: 10 }
+};
+const SC = SCAN_CONFIG;
+const SCAN_HISTORY_DAYS = 252, SCAN_VOLUME_DAYS = 50;
+const SCAN_UNIVERSE_LABEL = 'Nifty 750';
+
+// ----- small helpers -----
+const fx = x => x==null || isNaN(x) ? '—' : (Math.round(x*100)/100).toLocaleString('en-IN');
+const fp = x => x==null || isNaN(x) ? '—' : (Math.round(x*10)/10) + '%';
+const scanWhen = d => d===0 ? 'today' : (d===1 ? '1 session ago' : d + ' sessions ago');
+function scanPrefix(c){ const ps = new Array(c.length+1); ps[0] = 0; for(let i=0; i<c.length; i++) ps[i+1] = ps[i] + c[i]; return ps; }
+// Evaluation context over a close series using only its first `n` values — so "yesterday" is just n-1.
+function scanCtx(e, ps, n){
+  const c = e.c;
+  return {
+    c, v: e.v, n,
+    sma: (k, i) => (i+1-k < 0 || i >= n) ? null : (ps[i+1] - ps[i+1-k]) / k,
+    hiOf: (a, b) => { let m = -Infinity, mi = -1; for(let i=Math.max(0,a); i<=b; i++) if(c[i] >= m){ m = c[i]; mi = i; } return { v:m, i:mi }; },   // ties → most recent
+    loOf: (a, b) => { let m = Infinity, mi = -1; for(let i=Math.max(0,a); i<=b; i++) if(c[i] <= m){ m = c[i]; mi = i; } return { v:m, i:mi }; }
+  };
+}
+
+// VCP: from the highest close of the last ~6 months (after a ≥20% rise), a zigzag with a 3% swing
+// threshold lists the pullbacks that follow; a VCP needs 2–4 of them, each shallower than the last,
+// the final one under 10% deep.
+function vcpAnalyze(x){
+  const V = SC.vcp, n = x.n, c = x.c;
+  if(n < V.window + 20) return null;
+  const pk = x.hiOf(n - V.window, n - 1);
+  const p = pk.i;
+  if(n - 1 - p < V.minBaseSessions) return null;
+  const pre = x.loOf(p - V.riseLookback, p);
+  const rise = (pk.v / pre.v - 1) * 100;
+  if(rise < V.risePct) return null;
+  const R = V.swingPct / 100;
+  const Hs = [pk.v], Ls = [];
+  let seekingLow = true, hi = pk.v, lo = pk.v;
+  for(let i=p+1; i<n; i++){
+    const z = c[i];
+    if(seekingLow){
+      if(z < lo) lo = z;
+      else if(z >= lo*(1+R) && lo <= Hs[Hs.length-1]*(1-R)){ Ls.push(lo); seekingLow = false; hi = z; }
+    } else {
+      if(z > hi) hi = z;
+      else if(z <= hi*(1-R)){ Hs.push(hi); seekingLow = true; lo = z; }
+    }
+  }
+  if(seekingLow && lo <= Hs[Hs.length-1]*(1-R)) Ls.push(lo);   // pullback still in progress counts
+  const K = Ls.length;
+  if(K < V.minContractions || K > V.maxContractions) return null;
+  const depths = Ls.map((l, k) => (1 - l / Hs[k]) * 100);
+  for(let k=1; k<K; k++) if(!(depths[k] < depths[k-1])) return null;     // each pullback shallower than the one before
+  if(!(depths[K-1] < V.lastMaxDepthPct)) return null;
+  // a coil, not a slide: the latest close must still be near the top of the pattern
+  if(c[n-1] < pk.v*(1 - V.maxBelowPeakPct/100)) return null;
+  // continuation patterns only make sense inside an existing uptrend
+  if(!(c[n-1] > x.sma(200, n-1))) return null;
+  return { depths, K, rise, lastHigh: Hs[K-1] };
+}
+
+// ----- the scans -----
+// min = fewest stored closes the scan can be evaluated on.
+const SCANS = [
+  { id:'stage2', name:'Stage 2 Uptrend (Trend Template)', cat:'Breakouts and Trend', bias:'Bullish', min:205,
+    rule: () => `Price over the 50, 150 and 200-day averages in that order, within ${SC.stage2.nearHighPct}% of the 52-week high.`,
+    how: () => 'Simple moving averages of the closes. 52-week high = highest close of the last 252 sessions.',
+    test(x){
+      const n = x.n, last = x.c[n-1];
+      const s50 = x.sma(50,n-1), s150 = x.sma(150,n-1), s200 = x.sma(200,n-1);
+      const hi = x.hiOf(n-252, n-1).v;
+      if(!(last > s50 && s50 > s150 && s150 > s200 && last >= hi*(1 - SC.stage2.nearHighPct/100))) return null;
+      return { detail: `Close ${fx(last)} > 50 DMA ${fx(s50)} > 150 DMA ${fx(s150)} > 200 DMA ${fx(s200)}; ${fp((1-last/hi)*100)} below the 52-wk high` };
+    } },
+  { id:'golden', name:'Golden Crossover (Golden Cross)', cat:'Breakouts and Trend', bias:'Bullish', min:206,
+    rule: () => `The 50-day average crossed above the 200-day in the last ${SC.golden.lookback} sessions.`,
+    how: () => 'Simple 50- and 200-day averages of the closes; it must also still be above today.',
+    test(x){
+      const n = x.n;
+      if(x.sma(50,n-1) <= x.sma(200,n-1)) return null;
+      for(let d=0; d<SC.golden.lookback; d++){
+        const i = n-1-d;
+        if(x.sma(50,i) > x.sma(200,i) && x.sma(50,i-1) <= x.sma(200,i-1)) return { detail: `50 DMA crossed above the 200 DMA ${scanWhen(d)} (now ${fx(x.sma(50,n-1))} vs ${fx(x.sma(200,n-1))})` };
+      }
+      return null;
+    } },
+  { id:'breakout52', name:'52-Week High Breakout', cat:'Breakouts and Trend', bias:'Bullish', min:130,
+    rule: () => `Closed above a 52-week high that had stood a month or more, in the last ${SC.breakout.lookback} sessions.`,
+    how: () => `A close above the highest close of the prior 251 sessions, where that high was set at least ${SC.breakout.minAgeSessions} sessions (about a month) earlier.`,
+    test(x){
+      const n = x.n;
+      for(let d=0; d<SC.breakout.lookback; d++){
+        const i = n-1-d, start = Math.max(0, i-251);
+        if(i - start < SC.breakout.minHistory) continue;
+        const pr = x.hiOf(start, i-1);
+        if(x.c[i] > pr.v && (i - pr.i) >= SC.breakout.minAgeSessions)
+          return { detail: `Closed ${fx(x.c[i])} above the 52-wk high ${fx(pr.v)} (set ${i-pr.i} sessions earlier) ${scanWhen(d)}` };
+      }
+      return null;
+    } },
+  { id:'tightHigh', name:'Tight Near 52-Week High', cat:'Breakouts and Trend', bias:'Bullish', min:60,
+    rule: () => `${SC.tightHigh.minWeeks} to ${SC.tightHigh.maxWeeks} weeks trading within ${SC.tightHigh.withinPct}% of their own high, that high within ${SC.tightHigh.nearHighPct}% of the 52-week high.`,
+    how: () => 'Looks back 2, 3 … 8 weeks (5 sessions each); the longest window where every close is within 8% of that window\'s highest close, and that high is within 5% of the 52-week high, is reported.',
+    test(x){
+      const n = x.n, hi52 = x.hiOf(n-252, n-1).v;
+      let best = 0, bh = 0, br = 0;
+      for(let w=SC.tightHigh.minWeeks*5; w<=SC.tightHigh.maxWeeks*5; w+=5){
+        if(n < w+1) break;
+        const h = x.hiOf(n-w, n-1), l = x.loOf(n-w, n-1);
+        if(l.v >= h.v*(1 - SC.tightHigh.withinPct/100) && h.v >= hi52*(1 - SC.tightHigh.nearHighPct/100)){ best = w; bh = h.v; br = (1 - l.v/h.v)*100; }
+      }
+      if(!best) return null;
+      return { detail: `${best/5} weeks within ${fp(br)} of its own high (${fx(bh)}); that high is ${fp((1-bh/hi52)*100)} below the 52-wk high` };
+    } },
+  { id:'pullback50', name:'Pullback to 50 DMA', cat:'Breakouts and Trend', bias:'Bullish', min:215,
+    rule: () => `An uptrend testing its rising 50-day average, after running ${SC.pullback.risePct}% above it.`,
+    how: () => `50 DMA above the 200 DMA and higher than ${SC.pullback.risingOver} sessions ago; today's close within ${SC.pullback.bandPct}% of the 50 DMA; at some point in the last ${SC.pullback.lookbackSessions} sessions the close was at least ${SC.pullback.risePct}% above it.`,
+    test(x){
+      const n = x.n, c = x.c, last = c[n-1];
+      const s50 = x.sma(50,n-1), s50p = x.sma(50,n-1-SC.pullback.risingOver), s200 = x.sma(200,n-1);
+      if(!(s50 > s200 && s50 > s50p)) return null;
+      const dist = (last/s50 - 1)*100;
+      if(Math.abs(dist) > SC.pullback.bandPct) return null;
+      let ext = -Infinity;
+      for(let i=n-SC.pullback.lookbackSessions; i<n; i++){ const s = x.sma(50,i); if(s) ext = Math.max(ext, (c[i]/s - 1)*100); }
+      if(ext < SC.pullback.risePct) return null;
+      return { detail: `Close ${fx(last)} is ${fp(dist)} from its rising 50 DMA (${fx(s50)}); it ran ${fp(ext)} above it in the last ${SC.pullback.lookbackSessions} sessions` };
+    } },
+  { id:'reclaim200', name:'200 DMA Reclaim', cat:'Breakouts and Trend', bias:'Bullish', min:226,
+    rule: () => `Back above the 200-day average in the last ${SC.reclaim.lookback} sessions, after ${SC.reclaim.belowSessions} below.`,
+    how: () => `A close above the 200 DMA that was preceded by ${SC.reclaim.belowSessions} straight sessions closing below it; still above today.`,
+    test(x){
+      const n = x.n, c = x.c;
+      if(c[n-1] <= x.sma(200,n-1)) return null;
+      for(let d=0; d<SC.reclaim.lookback; d++){
+        const i = n-1-d, s = x.sma(200,i);
+        if(c[i] <= s) continue;
+        let ok = true;
+        for(let j=1; j<=SC.reclaim.belowSessions; j++){ const sj = x.sma(200,i-j); if(sj==null || c[i-j] >= sj){ ok = false; break; } }
+        if(ok) return { detail: `Closed back above its 200 DMA (${fx(s)}) ${scanWhen(d)}, after ${SC.reclaim.belowSessions} sessions below` };
+      }
+      return null;
+    } },
+  { id:'threeWT', name:'Three Weeks Tight (3WT)', cat:'Bases and Continuation', bias:'Bullish', min:150,
+    rule: () => `Three closes ${SC.threeWT.gapSessions} sessions apart, each within ${SC.threeWT.tolPct}% of the last, near the high after a ${SC.threeWT.risePct}% rise.`,
+    how: () => `Closes today, 5 and 10 sessions ago; consecutive ones within ${SC.threeWT.tolPct}%; today within ${SC.threeWT.nearHighPct}% of the 52-week high; the close 10 sessions ago at least ${SC.threeWT.risePct}% above the lowest close of the ${SC.threeWT.riseLookback} sessions before it.`,
+    test(x){
+      const n = x.n, c = x.c, g = SC.threeWT.gapSessions;
+      const a = c[n-1], b = c[n-1-g], e = c[n-1-2*g], tol = SC.threeWT.tolPct/100;
+      if(Math.abs(a/b - 1) > tol || Math.abs(b/e - 1) > tol) return null;
+      const hi = x.hiOf(n-252, n-1).v;
+      if(a < hi*(1 - SC.threeWT.nearHighPct/100)) return null;
+      const lo = x.loOf(n-1-2*g - SC.threeWT.riseLookback, n-1-2*g);
+      const rise = (e/lo.v - 1)*100;
+      if(rise < SC.threeWT.risePct) return null;
+      return { detail: `Closes ${fx(e)} → ${fx(b)} → ${fx(a)} (5 sessions apart) after a ${fp(rise)} rise; ${fp((1-a/hi)*100)} below the 52-wk high` };
+    } },
+  { id:'flatBase', name:'Flat Base', cat:'Bases and Continuation', bias:'Bullish', min:205,
+    rule: () => `${SC.flatBase.minWeeks} to ${SC.flatBase.maxWeeks} weeks sideways, no deeper than ${SC.flatBase.maxDepthPct}%, after a ${SC.flatBase.runPct}% run.`,
+    how: () => `The longest window of ${SC.flatBase.minWeeks}–${SC.flatBase.maxWeeks} weeks whose lowest close is within ${SC.flatBase.maxDepthPct}% of its highest close, entered after a run: the close on the day the base began is at least ${SC.flatBase.runPct}% above the lowest close of the ${SC.flatBase.runLookback} sessions before it. Added so it is a continuation base: the base's high is within ${SC.flatBase.baseHighNearPct}% of the 52-week high and today's close is above its 200 DMA.`,
+    test(x){
+      const n = x.n, c = x.c;
+      if(!(c[n-1] > x.sma(200,n-1))) return null;
+      let best = 0;
+      for(let w=SC.flatBase.minWeeks*5; w<=SC.flatBase.maxWeeks*5; w+=5){
+        const h = x.hiOf(n-w, n-1), l = x.loOf(n-w, n-1);
+        if((1 - l.v/h.v)*100 <= SC.flatBase.maxDepthPct) best = w;
+      }
+      if(!best) return null;
+      const s = n - best, h = x.hiOf(s, n-1), l = x.loOf(s, n-1);
+      const pre = x.loOf(s - SC.flatBase.runLookback, s);
+      const run = (c[s]/pre.v - 1)*100;                       // how far up it already was when the base began
+      if(run < SC.flatBase.runPct) return null;
+      if(h.v < x.hiOf(n-252, n-1).v*(1 - SC.flatBase.baseHighNearPct/100)) return null;
+      return { detail: `${best/5}-week flat base, ${fp((1-l.v/h.v)*100)} deep (${fx(l.v)}–${fx(h.v)}), entered after a ${fp(run)} run` };
+    } },
+  { id:'vcp', name:'Volatility Contraction (VCP)', cat:'Bases and Continuation', bias:'Bullish', min:205,
+    rule: () => `After a ${SC.vcp.risePct}% rise over six months, two to four shrinking pullbacks, the last under ${SC.vcp.lastMaxDepthPct}% deep.`,
+    how: () => `From the highest close of the last ${SC.vcp.window} sessions (reached after a ${SC.vcp.risePct}%+ rise from the lowest close of the ${SC.vcp.riseLookback} sessions before it), pullbacks are counted with a ${SC.vcp.swingPct}% swing threshold. Needs ${SC.vcp.minContractions}–${SC.vcp.maxContractions} of them, each shallower than the previous, the last under ${SC.vcp.lastMaxDepthPct}%. Added so it is a coil and not a slide: today's close is within ${SC.vcp.maxBelowPeakPct}% of that peak and above its 200 DMA.`,
+    test(x){
+      const a = vcpAnalyze(x);
+      return a ? { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')} after a ${fp(a.rise)} rise` } : null;
+    } },
+  { id:'vcpPivot', name:'VCP Near Pivot', cat:'Bases and Continuation', bias:'Bullish', min:205,
+    rule: () => `A volatility contraction closing within ${SC.vcp.pivotWithinPct}% of the high of its last pullback.`,
+    how: () => `A VCP (above) whose latest close is within ${SC.vcp.pivotWithinPct}% of the swing high that began its last pullback — the pivot.`,
+    test(x){
+      const a = vcpAnalyze(x);
+      if(!a) return null;
+      const last = x.c[x.n-1], off = (last/a.lastHigh - 1)*100;
+      if(Math.abs(off) > SC.vcp.pivotWithinPct) return null;
+      return { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')}; close ${fx(last)} is ${fp(off)} from the pivot ${fx(a.lastHigh)}` };
+    } },
+  { id:'htf', name:'High Tight Flag (Power Play)', cat:'Bases and Continuation', bias:'Bullish', min:100,
+    rule: () => `Roughly doubled in eight weeks or less, then held within ${SC.htf.holdPct}% of the top.`,
+    how: () => `Highest close of the last ${SC.htf.window} sessions is at least ${SC.htf.doubleRatio}× the lowest close of the ${SC.htf.withinSessions} sessions (8 weeks) before it, and no close since has fallen more than ${SC.htf.holdPct}% below it. It must be at least ${SC.htf.minFlagSessions} sessions old.`,
+    test(x){
+      const n = x.n;
+      const pk = x.hiOf(n - SC.htf.window, n-1), S = n-1-pk.i;
+      if(S < SC.htf.minFlagSessions) return null;
+      const lo = x.loOf(pk.i - SC.htf.withinSessions, pk.i);
+      if(pk.v / lo.v < SC.htf.doubleRatio) return null;
+      const fl = x.loOf(pk.i, n-1);
+      if(fl.v < pk.v*(1 - SC.htf.holdPct/100)) return null;
+      return { detail: `Rose ${fp((pk.v/lo.v-1)*100)} in ${Math.round((pk.i-lo.i)/5*10)/10} weeks to ${fx(pk.v)}; since then held within ${fp((1-fl.v/pk.v)*100)} of the top for ${S} sessions` };
+    } },
+  { id:'bullFlag', name:'Bull Flag', cat:'Bases and Continuation', bias:'Bullish', min:205,
+    rule: () => `A run of ${SC.bullFlag.runPct}% or more, then a tight channel giving back under half of it.`,
+    how: () => `Peak = highest close of the last ${SC.bullFlag.peakWindow} sessions, ${SC.bullFlag.minFlag}–${SC.bullFlag.maxFlag} sessions ago. Pole = rise of ${SC.bullFlag.runPct}%+ from the lowest close in the ${SC.bullFlag.poleSessions} sessions before the peak. Flag = since the peak, closes stay within ${SC.bullFlag.channelPct}% of it and give back less than half the pole. Added so it is a continuation pattern: today's close is above its 200 DMA.`,
+    test(x){
+      const n = x.n, B = SC.bullFlag;
+      if(!(x.c[n-1] > x.sma(200,n-1))) return null;
+      const pk = x.hiOf(n - B.peakWindow, n-1), S = n-1-pk.i;
+      if(S < B.minFlag || S > B.maxFlag) return null;
+      const st = x.loOf(pk.i - B.poleSessions, pk.i);
+      const run = (pk.v/st.v - 1)*100;
+      if(run < B.runPct) return null;
+      const fl = x.loOf(pk.i, n-1);
+      const giveBack = (pk.v - fl.v) / (pk.v - st.v);
+      const range = (1 - fl.v/pk.v)*100;
+      if(giveBack >= B.maxGiveBackFrac || range > B.channelPct) return null;
+      return { detail: `${fp(run)} run to ${fx(pk.v)}, then ${S} sessions in a ${fp(range)} channel (gave back ${Math.round(giveBack*100)}% of the run)` };
+    } },
+  { id:'darvas', name:'Darvas Box', cat:'Bases and Continuation', bias:'Bullish', min:150,
+    rule: () => 'A new 52-week high that held, then a low that held. Price is still in that box.',
+    how: () => `Top = the 52-week closing high, set within the last ${SC.darvas.window} sessions and not exceeded since (held at least ${SC.darvas.minHold*2} sessions). Bottom = the lowest close since, set at least ${SC.darvas.minHold} sessions ago and not undercut. Box no deeper than ${SC.darvas.maxDepthPct}%. Price is inside the box (no close above the top).`,
+    test(x){
+      const n = x.n, D = SC.darvas;
+      const top = x.hiOf(n - D.window, n-1), hi52 = x.hiOf(n-252, n-1);
+      if(top.v < hi52.v) return null;
+      const S = n-1-top.i;
+      if(S < D.minHold*2) return null;
+      const low = x.loOf(top.i+1, n-1);
+      if(n-1-low.i < D.minHold) return null;
+      const depth = (1 - low.v/top.v)*100;
+      if(depth > D.maxDepthPct) return null;
+      return { detail: `Box ${fx(low.v)}–${fx(top.v)} (${fp(depth)} deep): top set ${S} sessions ago and held, bottom set ${n-1-low.i} sessions ago and held` };
+    } },
+  { id:'stage4', name:'Stage 4 Breakdown', cat:'Breakouts and Trend', bias:'Bearish', min:215,
+    rule: () => `Broke three months of support in the last ${SC.stage4.lookback} sessions, below a falling 150-day average.`,
+    how: () => `A close below the lowest close of the prior ${SC.stage4.supportSessions} sessions (three months), within the last ${SC.stage4.lookback} sessions; today's close is under the 150 DMA, which is lower than ${SC.stage4.fallingOver} sessions ago.`,
+    test(x){
+      const n = x.n, c = x.c;
+      const s150 = x.sma(150,n-1), s150p = x.sma(150,n-1-SC.stage4.fallingOver);
+      if(!(c[n-1] < s150 && s150 < s150p)) return null;
+      for(let d=0; d<SC.stage4.lookback; d++){
+        const i = n-1-d, sup = x.loOf(i - SC.stage4.supportSessions, i-1);
+        if(c[i] < sup.v) return { detail: `Closed ${fx(c[i])} below ${SC.stage4.supportSessions}-session support ${fx(sup.v)} ${scanWhen(d)}; under a falling 150 DMA (${fx(s150)})` };
+      }
+      return null;
+    } }
+];
+const SCAN_CATEGORIES = ['All', 'Bases and Continuation', 'Breakouts and Trend'];
+SCANS.forEach(s=>{ TIPS['scan:'+s.id] = () => `<b>${escapeHtml(s.name)}</b><br>${escapeHtml(s.rule())}<br><br><b>Exactly how it's measured</b><br>${escapeHtml(s.how())}<br><br><i>Closing prices only (adjusted for splits, bonuses and dividends); no intraday highs or lows. A rules-based screen, not a signal — look at the chart before acting.</i>`; });
+
+// ----- data: price_history -----
+let priceHistory = null;       // { lastDate, dates, s:{SYM:{c,v}} }
+let scanDataError = null;
+let scanResults = null;        // id -> [{sym, detail, isNew, close, rs, turnover}]
+let scanScannedCount = 0;
+async function fetchPriceHistory(){
+  const { data, error } = await sb.from('price_history').select('state').maybeSingle();
+  if(error){
+    scanDataError = /price_history|schema cache|does not exist|42P01/i.test(error.message||'')
+      ? 'The price_history table does not exist yet — run supabase/migration_009_price_history.sql in the Supabase SQL Editor.'
+      : 'Could not load price history: ' + error.message;
+    priceHistory = null;
+    return;
+  }
+  scanDataError = null;
+  priceHistory = (data && data.state && data.state.s) ? data.state : null;
+  if(!priceHistory) scanDataError = 'No price history stored yet for this account — it needs the one-time seed (see CLAUDE.md, Technical Scans).';
+}
+async function savePriceHistory(){
+  const { error } = await sb.from('price_history').upsert({ user_id: session.user.id, state: priceHistory, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  if(error) console.warn('price_history save failed: ' + error.message);
+  return !error;
+}
+// Appends one trading day (a /api/breadth response). NSE adjusts PREV_CLOSE on the ex-date of a split,
+// bonus or dividend, so when today's PREV_CLOSE differs from our stored last close, the stored history
+// is rescaled by that ratio — keeping the whole series on one adjusted basis. Returns true if applied.
+function applyPriceDay(ph, resp){
+  if(!resp || !resp.closes || !resp.date || (ph.lastDate && resp.date <= ph.lastDate)) return false;
+  Object.keys(ph.s).forEach(sym=>{
+    const e = ph.s[sym], lastC = e.c[e.c.length-1], px = resp.closes[sym];
+    if(px == null){ e.c.push(lastC); e.v.push(0); }
+    else {
+      const prev = resp.prevCloses ? resp.prevCloses[sym] : null;
+      if(prev && lastC && Math.abs(prev/lastC - 1) > 0.0005){
+        const f = prev / lastC;
+        for(let i=0; i<e.c.length; i++) e.c[i] = Math.round(e.c[i]*f*1000)/1000;
+      }
+      e.c.push(px);
+      e.v.push(resp.volumes && resp.volumes[sym]!=null ? resp.volumes[sym] : 0);
+    }
+    if(e.c.length > SCAN_HISTORY_DAYS) e.c.shift();
+    if(e.v.length > SCAN_VOLUME_DAYS) e.v.shift();
+  });
+  ph.dates.push(resp.date);
+  if(ph.dates.length > SCAN_HISTORY_DAYS) ph.dates.shift();
+  ph.lastDate = resp.date;
+  return true;
+}
+// Next CALENDAR day (not next weekday): NSE occasionally holds special weekend sessions (the Budget day,
+// Diwali Muhurat trading), and skipping one would put a gap in the series. A weekend with no session simply
+// has no file, which the catch-up treats as a holiday.
+function nextDayIso(iso){
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate()+1);
+  return d.toISOString().slice(0,10);
+}
+// Brings price_history up to today: fetches each weekday after lastDate in order (holidays are skipped
+// because /api/breadth refuses NSE's duplicate holiday file); stops — to retry next time — on anything
+// that isn't a clean holiday, so a transient failure can never leave a silent gap in the series.
+let priceCatchUpRunning = false;
+async function ensurePriceHistoryCurrent(){
+  if(!priceHistory || priceCatchUpRunning) return;
+  priceCatchUpRunning = true;
+  try {
+    const today = nowInIST().dateKey;
+    let d = nextDayIso(priceHistory.lastDate), changed = false, guard = 0;
+    while(d <= today && guard++ < 15){
+      let resp;
+      try { resp = await (await fetch('/api/breadth?date=' + d)).json(); } catch(e){ break; }
+      if(resp.closes){ if(applyPriceDay(priceHistory, resp)) changed = true; }
+      else {
+        const err = resp.error || '';
+        const holiday = /market closed/i.test(err) || (/HTTP 404/.test(err) && d < today);
+        if(!holiday) break;
+      }
+      d = nextDayIso(d);
+    }
+    if(changed){ await savePriceHistory(); computeScanResults(); renderScans(); }
+  } finally { priceCatchUpRunning = false; }
+}
+
+// ----- computing the scans -----
+function scanTurnoverCr(e){
+  const k = Math.min(30, e.v.length, e.c.length);
+  if(k < 10) return null;
+  let s = 0;
+  for(let i=1; i<=k; i++) s += e.v[e.v.length-i] * e.c[e.c.length-i];
+  return s / k / 1e7;
+}
+function scanRsMap(){
+  const rets = {};
+  Object.keys(priceHistory.s).forEach(sym=>{
+    const c = priceHistory.s[sym].c;
+    if(c.length >= 67 && c[c.length-66]) rets[sym] = c[c.length-1] / c[c.length-66] - 1;
+  });
+  const syms = Object.keys(rets).sort((a,b)=>rets[a]-rets[b]), n = syms.length, map = {};
+  syms.forEach((s,i)=>{ map[s] = n>1 ? Math.round((i/(n-1))*98+1) : 50; });
+  return map;
+}
+function computeScanResults(){
+  scanResults = {};
+  SCANS.forEach(s=>{ scanResults[s.id] = []; });
+  scanScannedCount = 0;
+  if(!priceHistory) return;
+  const rsMap = scanRsMap();
+  Object.keys(priceHistory.s).forEach(sym=>{
+    const e = priceHistory.s[sym], n = e.c.length;
+    if(n < 60) return;
+    // not trading (suspended/delisted names are carried flat with zero volume): skip
+    if(e.v.slice(-5).every(v=>!v)) return;
+    scanScannedCount++;
+    const ps = scanPrefix(e.c), cx = scanCtx(e, ps, n), cp = scanCtx(e, ps, n-1);
+    const turnover = scanTurnoverCr(e), rs = rsMap[sym] ?? null;
+    SCANS.forEach(s=>{
+      if(n < s.min) return;
+      const r = s.test(cx);
+      if(!r) return;
+      const isNew = (n-1 >= s.min) ? !s.test(cp) : true;
+      scanResults[s.id].push({ sym, detail: r.detail, isNew, close: e.c[n-1], rs, turnover });
+    });
+  });
+}
+
+// ----- landing page + detail view -----
+let scanCat = 'All', scanOpen = null, scanSortState = { by:'rs', dir:'desc' };
+let scanFilters = (function(){ try { const o = JSON.parse(localStorage.getItem('scans_v1')||'null'); if(o) return { minTurnover: +o.minTurnover||0, minRs: +o.minRs||0 }; } catch(e){} return { minTurnover: 0, minRs: 0 }; })();
+let scanNames = {}, scanIndustry = {};
+function setScanFilter(k, v){
+  if(isNaN(v)) v = 0;
+  scanFilters[k] = v;
+  try { localStorage.setItem('scans_v1', JSON.stringify(scanFilters)); } catch(e){}
+  renderScans();
+}
+function scanPass(r){
+  if(scanFilters.minRs > 0 && (r.rs==null || r.rs < scanFilters.minRs)) return false;
+  if(scanFilters.minTurnover > 0 && (r.turnover==null || r.turnover < scanFilters.minTurnover)) return false;
+  return true;
+}
+function openScan(id){ scanOpen = id; scanSortState = { by:'rs', dir:'desc' }; renderScans(); fetchScanMcaps(); window.scrollTo(0,0); }
+function closeScan(){ scanOpen = null; renderScans(); }
+function setScanCat(c){ scanCat = c; renderScans(); }
+function setScanSort(by){
+  if(scanSortState.by === by) scanSortState.dir = scanSortState.dir === 'desc' ? 'asc' : 'desc';
+  else scanSortState = { by, dir:'desc' };
+  renderScans();
+}
+function fetchScanMcaps(){
+  if(!scanOpen || !scanResults) return;
+  fetchMcaps(scanResults[scanOpen].filter(scanPass).map(r=>r.sym));
+}
+function scanBiasClass(b){ return b==='Bullish' ? 'bias-bull' : (b==='Bearish' ? 'bias-bear' : 'bias-neutral'); }
+function renderScans(){
+  const root = document.getElementById('scans-root');
+  if(!root) return;
+  if(scanDataError){ root.innerHTML = `<div class="panel"><div class="empty">${escapeHtml(scanDataError)}</div></div>`; return; }
+  if(!priceHistory || !scanResults){ root.innerHTML = '<div class="panel"><div class="empty">Loading price history…</div></div>'; return; }
+  const head = `
+    <div class="scans-head">
+      <div>
+        <div class="scans-title">Technical Scans</div>
+        <div class="save-note" style="margin:2px 0 0;">${SCAN_UNIVERSE_LABEL} · ${scanScannedCount} stocks scanned · data through ${priceHistory.lastDate} · fixed rules on closing prices (split/dividend-adjusted)</div>
+      </div>
+      <div class="scans-filters">
+        <label>Min RS <input type="number" value="${scanFilters.minRs}" min="0" max="99" onchange="setScanFilter('minRs', parseFloat(this.value))"></label>
+        <label>Min avg turnover ₹ Cr <input type="number" value="${scanFilters.minTurnover}" min="0" step="0.5" onchange="setScanFilter('minTurnover', parseFloat(this.value))"></label>
+      </div>
+    </div>`;
+  if(scanOpen){ root.innerHTML = head + renderScanDetail(); return; }
+  const cards = SCANS.filter(s => scanCat==='All' || s.cat===scanCat).map(s=>{
+    const rows = scanResults[s.id].filter(scanPass);
+    const nNew = rows.filter(r=>r.isNew).length;
+    return `<div class="scan-card" onclick="openScan('${s.id}')">
+      <div class="scan-card-top"><span class="scan-name">${escapeHtml(s.name)}</span><span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span></div>
+      <div class="scan-count">${rows.length ? `${rows.length} Match${rows.length===1?'':'es'}` : '<span style="color:var(--text-dim)">No Matches Today</span>'}${nNew ? ` <span class="scan-new">${nNew} new</span>` : ''}</div>
+      <div class="scan-rule">${escapeHtml(s.rule())}</div>
+      <div class="scan-card-foot">${tipIcon('scan:'+s.id)}</div>
+    </div>`;
+  }).join('');
+  root.innerHTML = head + `
+    <div class="scan-cats">${SCAN_CATEGORIES.map(c=>`<button class="${scanCat===c?'active':''}" onclick="setScanCat('${c}')">${c}</button>`).join('')}</div>
+    <div class="scan-grid">${cards}</div>
+    <div class="save-note" style="margin-top:14px;">Scans re-run on the latest stored day every time you open this tab; the stored history is extended daily after the market closes. "new" = matches today but did not match yesterday. Only pattern scans that can be defined on closing prices are included — candlestick patterns need opens/highs/lows, which aren't stored.</div>`;
+}
+let scanLastList = [];
+function renderScanDetail(){
+  const s = SCANS.find(x=>x.id===scanOpen);
+  let rows = scanResults[s.id].filter(scanPass).map(r=>Object.assign({}, r, { crore: mcapCrore[r.sym] ?? null, name: scanNames[r.sym] || '', industry: scanIndustry[r.sym] || '' }));
+  const val = r => scanSortState.by==='new' ? (r.isNew?1:0) : r[scanSortState.by];
+  rows.sort((a,b)=>{
+    const va = val(a), vb = val(b);
+    if(va==null && vb==null) return a.sym.localeCompare(b.sym);
+    if(va==null) return 1;
+    if(vb==null) return -1;
+    return scanSortState.dir==='asc' ? va-vb : vb-va;
+  });
+  scanLastList = rows;
+  const arrow = by => scanSortState.by===by ? (scanSortState.dir==='desc' ? ' ▼' : ' ▲') : '';
+  const th = (by, label) => `<th style="cursor:pointer; text-align:right;" onclick="setScanSort('${by}')">${label}${arrow(by)}</th>`;
+  return `
+    <div class="panel">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+        <div>
+          <button class="ghost small" style="margin:0 0 8px;" onclick="closeScan()">← All scans</button>
+          <div class="scans-title" style="font-size:18px;">${escapeHtml(s.name)} <span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span> ${tipIcon('scan:'+s.id)}</div>
+          <div class="save-note" style="margin:4px 0 0; max-width:720px;">${escapeHtml(s.rule())}</div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="ghost small" style="margin:0;" onclick="copyScanTv(this)" ${rows.length?'':'disabled'} title="Copies NSE:SYMBOL,… for pasting into a TradingView watchlist">Copy TV</button>
+          <button class="ghost small" style="margin:0;" onclick="exportScanCsv()" ${rows.length?'':'disabled'}>Export CSV</button>
+        </div>
+      </div>
+      <div class="save-note">${rows.length} match${rows.length===1?'':'es'}${rows.filter(r=>r.isNew).length ? ` · ${rows.filter(r=>r.isNew).length} new today` : ''}</div>
+      ${rows.length ? `<div class="stock-table-list" style="max-height:760px; margin-top:8px;"><table style="font-size:13px;">
+        <tr><th>Stock</th>${th('crore','Mcap (₹ Cr)')}${th('close','Price')}${th('rs','RS vs 750')}${th('turnover','Avg turnover (₹ Cr)')}<th>Why it matches</th><th></th></tr>
+        ${rows.map(r=>{
+          const watched = watchlist.includes(r.sym);
+          const q = escapeHtml(r.sym).replace(/'/g,"\\'");
+          return `<tr>
+            <td style="font-weight:600; white-space:nowrap;">${escapeHtml(r.sym)} ${r.isNew ? '<span class="scan-new">NEW</span>' : ''}
+              <div style="font-weight:normal; font-size:11px; color:var(--text-dim);">${escapeHtml(r.name)}${r.industry ? ' · ' + escapeHtml(r.industry) : ''}</div></td>
+            <td style="text-align:right; white-space:nowrap;">${r.crore!=null ? formatCrore(r.crore) : (mcapLoading && !mcapDone.has(r.sym) ? '…' : '—')}</td>
+            <td style="text-align:right;">${fx(r.close)}</td>
+            <td class="${rsRatingClass(r.rs)}" style="text-align:right;">${r.rs ?? '—'}</td>
+            <td style="text-align:right;">${r.turnover==null ? '—' : r.turnover.toFixed(1)}</td>
+            <td style="font-size:12px; min-width:260px;">${escapeHtml(r.detail)}</td>
+            <td><button class="ghost small" style="margin:0; padding:1px 6px;" ${watched?'disabled':''} onclick="addScanToWatchlist('${q}')">${watched?'✓':'+ Watch'}</button></td>
+          </tr>`;
+        }).join('')}
+      </table></div>` : '<div class="empty" style="margin-top:10px;">No matches today with the current filters.</div>'}
+    </div>`;
+}
+async function addScanToWatchlist(sym){
+  if(watchlist.includes(sym)) return;
+  watchlist.push(sym);
+  renderWatchlist();
+  renderScans();
+  if(await saveWatchlist()) fetchNews();
+}
+async function copyScanTv(btn){
+  const text = scanLastList.map(r=>'NSE:' + r.sym.replace(/[&-]/g,'_')).join(',');
+  try { await navigator.clipboard.writeText(text); }
+  catch(e){ const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); }catch(_){} ta.remove(); }
+  const old = btn.textContent;
+  btn.textContent = `Copied ${scanLastList.length} ✓`;
+  setTimeout(()=>{ btn.textContent = old; }, 1800);
+}
+function exportScanCsv(){
+  const s = SCANS.find(x=>x.id===scanOpen);
+  const head = ['Symbol','Name','Industry','Mcap_Cr','Price','RS_vs_750','Avg_turnover_Cr','New_today','Why'];
+  const esc = v => { const t = v==null ? '' : String(v); return /[",\n]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
+  const csv = [head].concat(scanLastList.map(r=>[r.sym, r.name, r.industry, r.crore, r.close, r.rs, r.turnover==null?'':r.turnover.toFixed(1), r.isNew?'yes':'', r.detail])).map(r=>r.map(esc).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
+  a.download = 'scan-' + s.id + '-' + new Date().toISOString().slice(0,10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+// Tab-open: load the stored history, bring it up to date, compute every scan, then names for display.
+async function initScans(){
+  renderScans();
+  if(!priceHistory){
+    await fetchPriceHistory();
+    if(priceHistory) computeScanResults();
+    renderScans();
+  }
+  if(priceHistory) ensurePriceHistoryCurrent();
+  ensureBasket('totalmarket').then(b=>{
+    if(b && b.constituents){ b.constituents.forEach(c=>{ scanNames[c.symbol] = c.name; scanIndustry[c.symbol] = c.industry; }); renderScans(); }
+  }).catch(()=>{});
+}
+
 // ---------- RS Filter Study tab ----------
 // A screening funnel for the NIFTY 500: RS rank → market cap → price vs 200 DMA → 30-day average
 // turnover → share price, plus a "winner traits" checklist per stock (the six traits from the
@@ -3300,7 +3874,7 @@ function exportStudyCsv(){
 }
 
 // ----- main render -----
-function renderMcapViews(){ renderStockTable(); renderRsStudy(); }
+function renderMcapViews(){ renderStockTable(); renderRsStudy(); if(scanOpen) renderScans(); }
 function renderRsStudy(){
   const funnelEl = document.getElementById('rsstudy-funnel');
   const tableEl = document.getElementById('rsstudy-table');
