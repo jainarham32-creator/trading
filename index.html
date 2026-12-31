@@ -267,7 +267,29 @@
   .scan-count{font-size:18px; font-weight:bold;}
   .scan-new{font-size:10px; font-weight:bold; text-transform:uppercase; letter-spacing:0.4px; color:var(--green); border:1px solid var(--green); border-radius:3px; padding:0 5px; margin-left:6px; vertical-align:middle;}
   .scan-rule{font-size:12px; color:var(--text-dim); line-height:1.45; flex:1;}
-  .scan-card-foot{text-align:right; min-height:16px;}  .study-section{font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--amber-dim); margin-bottom:4px;}
+  .scan-card-foot{text-align:right; min-height:16px;}
+  .scan-chart-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; margin-top:10px;}
+  .scan-chart-card{background:var(--panel-2); border:1px solid var(--line); border-radius:4px; padding:8px 8px 6px; cursor:pointer; transition:border-color .15s;}
+  .scan-chart-card:hover{border-color:var(--amber-dim);}
+  .scc-head{display:flex; justify-content:space-between; align-items:baseline; gap:6px;}
+  .scc-sym{font-weight:bold; font-size:14px;}
+  .scc-px{font-size:12px;}
+  .scc-name{font-size:11px; color:var(--text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:2px;}
+  .scc-why{font-size:11px; color:var(--text-dim); line-height:1.35; margin-top:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+  .scan-modal-backdrop{display:none; position:fixed; inset:0; z-index:900; background:rgba(0,0,0,0.6); align-items:flex-start; justify-content:center; overflow-y:auto; padding:24px 12px;}
+  .scan-modal-panel{background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:16px; width:100%; max-width:1000px;}
+  .scan-modal-top{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;}
+  .scan-modal-actions{display:flex; gap:6px; align-items:center; flex-wrap:wrap;}
+  .scan-modal-actions button{margin:0;}
+  .ghost-link{font-size:11px; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-dim); border:1px solid var(--line); border-radius:3px; padding:4px 8px; text-decoration:none;}
+  .ghost-link:hover{color:var(--text); border-color:var(--amber-dim);}
+  .scan-modal-why{margin:10px 0 6px; font-size:13px; padding:8px 10px; background:var(--panel-2); border-left:3px solid var(--amber); border-radius:3px;}
+  .scan-chart-ctl{display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:8px 0; font-size:12px; color:var(--text-dim);}
+  .scan-chart-ctl button{margin:0; background:transparent; color:var(--text-dim); border:1px solid var(--line); padding:3px 10px; font-size:11px;}
+  .scan-chart-ctl button.active{background:var(--amber); color:#161408; border-color:var(--amber);}
+  .scan-chart-ctl .lg{display:inline-flex; align-items:center; gap:5px; margin-left:8px;}
+  .scan-chart-ctl .lg i{display:inline-block; width:14px; height:3px; border-radius:2px;}
+  .study-section{font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--amber-dim); margin-bottom:4px;}
   .study-row{display:flex; align-items:center; gap:8px; margin:8px 0; font-size:13px; flex-wrap:wrap;}
   .study-row label{display:flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; font-size:13px; color:var(--text);}
   .study-row input[type=checkbox]{width:auto;}
@@ -3105,19 +3127,19 @@ function vcpAnalyze(x){
   const rise = (pk.v / pre.v - 1) * 100;
   if(rise < V.risePct) return null;
   const R = V.swingPct / 100;
-  const Hs = [pk.v], Ls = [];
-  let seekingLow = true, hi = pk.v, lo = pk.v;
+  const Hs = [pk.v], Ls = [], Hi = [p], Li = [];
+  let seekingLow = true, hi = pk.v, lo = pk.v, hiI = p, loI = p;
   for(let i=p+1; i<n; i++){
     const z = c[i];
     if(seekingLow){
-      if(z < lo) lo = z;
-      else if(z >= lo*(1+R) && lo <= Hs[Hs.length-1]*(1-R)){ Ls.push(lo); seekingLow = false; hi = z; }
+      if(z < lo){ lo = z; loI = i; }
+      else if(z >= lo*(1+R) && lo <= Hs[Hs.length-1]*(1-R)){ Ls.push(lo); Li.push(loI); seekingLow = false; hi = z; hiI = i; }
     } else {
-      if(z > hi) hi = z;
-      else if(z <= hi*(1-R)){ Hs.push(hi); seekingLow = true; lo = z; }
+      if(z > hi){ hi = z; hiI = i; }
+      else if(z <= hi*(1-R)){ Hs.push(hi); Hi.push(hiI); seekingLow = true; lo = z; loI = i; }
     }
   }
-  if(seekingLow && lo <= Hs[Hs.length-1]*(1-R)) Ls.push(lo);   // pullback still in progress counts
+  if(seekingLow && lo <= Hs[Hs.length-1]*(1-R)){ Ls.push(lo); Li.push(loI); }   // pullback still in progress counts
   const K = Ls.length;
   if(K < V.minContractions || K > V.maxContractions) return null;
   const depths = Ls.map((l, k) => (1 - l / Hs[k]) * 100);
@@ -3127,7 +3149,10 @@ function vcpAnalyze(x){
   if(c[n-1] < pk.v*(1 - V.maxBelowPeakPct/100)) return null;
   // continuation patterns only make sense inside an existing uptrend
   if(!(c[n-1] > x.sma(200, n-1))) return null;
-  return { depths, K, rise, lastHigh: Hs[K-1] };
+  const items = [{ k:'mark', i:p, y:pk.v, label:'Peak ' + fx(pk.v), tone:'amber' }];
+  for(let k=0; k<K; k++) items.push({ k:'zone', a:Hi[k], b:(k+1<K ? Hi[k+1] : n-1), lo:Ls[k], hi:Hs[k], label:fp(depths[k]), tone:'blue' });
+  items.push({ k:'hline', a:Hi[K-1], b:n-1, y:Hs[K-1], label:'Pivot ' + fx(Hs[K-1]), dashed:true, tone:'green' });
+  return { depths, K, rise, lastHigh: Hs[K-1], viz: { sma:[50,200], items } };
 }
 
 // ----- the scans -----
@@ -3141,7 +3166,7 @@ const SCANS = [
       const s50 = x.sma(50,n-1), s150 = x.sma(150,n-1), s200 = x.sma(200,n-1);
       const hi = x.hiOf(n-252, n-1).v;
       if(!(last > s50 && s50 > s150 && s150 > s200 && last >= hi*(1 - SC.stage2.nearHighPct/100))) return null;
-      return { detail: `Close ${fx(last)} > 50 DMA ${fx(s50)} > 150 DMA ${fx(s150)} > 200 DMA ${fx(s200)}; ${fp((1-last/hi)*100)} below the 52-wk high` };
+      return { detail: `Close ${fx(last)} > 50 DMA ${fx(s50)} > 150 DMA ${fx(s150)} > 200 DMA ${fx(s200)}; ${fp((1-last/hi)*100)} below the 52-wk high`, viz: { sma:[50,150,200], items:[{ k:'hline', a:Math.max(0,n-120), b:n-1, y:hi, label:'52-wk high', dashed:true, tone:'amber' }] } };
     } },
   { id:'golden', name:'Golden Crossover (Golden Cross)', cat:'Breakouts and Trend', bias:'Bullish', min:206,
     rule: () => `The 50-day average crossed above the 200-day in the last ${SC.golden.lookback} sessions.`,
@@ -3151,7 +3176,7 @@ const SCANS = [
       if(x.sma(50,n-1) <= x.sma(200,n-1)) return null;
       for(let d=0; d<SC.golden.lookback; d++){
         const i = n-1-d;
-        if(x.sma(50,i) > x.sma(200,i) && x.sma(50,i-1) <= x.sma(200,i-1)) return { detail: `50 DMA crossed above the 200 DMA ${scanWhen(d)} (now ${fx(x.sma(50,n-1))} vs ${fx(x.sma(200,n-1))})` };
+        if(x.sma(50,i) > x.sma(200,i) && x.sma(50,i-1) <= x.sma(200,i-1)) return { detail: `50 DMA crossed above the 200 DMA ${scanWhen(d)} (now ${fx(x.sma(50,n-1))} vs ${fx(x.sma(200,n-1))})`, viz: { sma:[50,200], items:[{ k:'mark', i, y:x.c[i], label:'50 crossed above 200', tone:'green' }] } };
       }
       return null;
     } },
@@ -3165,7 +3190,7 @@ const SCANS = [
         if(i - start < SC.breakout.minHistory) continue;
         const pr = x.hiOf(start, i-1);
         if(x.c[i] > pr.v && (i - pr.i) >= SC.breakout.minAgeSessions)
-          return { detail: `Closed ${fx(x.c[i])} above the 52-wk high ${fx(pr.v)} (set ${i-pr.i} sessions earlier) ${scanWhen(d)}` };
+          return { detail: `Closed ${fx(x.c[i])} above the 52-wk high ${fx(pr.v)} (set ${i-pr.i} sessions earlier) ${scanWhen(d)}`, viz: { sma:[], items:[{ k:'hline', a:pr.i, b:n-1, y:pr.v, label:'52-wk high ' + fx(pr.v), dashed:true, tone:'amber' }, { k:'mark', i:pr.i, y:pr.v, label:'High set', tone:'amber' }, { k:'mark', i, y:x.c[i], label:'Breakout', tone:'green' }] } };
       }
       return null;
     } },
@@ -3174,14 +3199,14 @@ const SCANS = [
     how: () => 'Looks back 2, 3 … 8 weeks (5 sessions each); the longest window where every close is within 8% of that window\'s highest close, and that high is within 5% of the 52-week high, is reported.',
     test(x){
       const n = x.n, hi52 = x.hiOf(n-252, n-1).v;
-      let best = 0, bh = 0, br = 0;
+      let best = 0, bh = 0, br = 0, bl = 0;
       for(let w=SC.tightHigh.minWeeks*5; w<=SC.tightHigh.maxWeeks*5; w+=5){
         if(n < w+1) break;
         const h = x.hiOf(n-w, n-1), l = x.loOf(n-w, n-1);
-        if(l.v >= h.v*(1 - SC.tightHigh.withinPct/100) && h.v >= hi52*(1 - SC.tightHigh.nearHighPct/100)){ best = w; bh = h.v; br = (1 - l.v/h.v)*100; }
+        if(l.v >= h.v*(1 - SC.tightHigh.withinPct/100) && h.v >= hi52*(1 - SC.tightHigh.nearHighPct/100)){ best = w; bh = h.v; br = (1 - l.v/h.v)*100; bl = l.v; }
       }
       if(!best) return null;
-      return { detail: `${best/5} weeks within ${fp(br)} of its own high (${fx(bh)}); that high is ${fp((1-bh/hi52)*100)} below the 52-wk high` };
+      return { detail: `${best/5} weeks within ${fp(br)} of its own high (${fx(bh)}); that high is ${fp((1-bh/hi52)*100)} below the 52-wk high`, viz: { sma:[50], items:[{ k:'zone', a:n-best, b:n-1, lo:bl, hi:bh, label:(best/5) + '-wk tight', tone:'blue' }, { k:'hline', a:Math.max(0,n-120), b:n-1, y:hi52, label:'52-wk high', dashed:true, tone:'amber' }] } };
     } },
   { id:'pullback50', name:'Pullback to 50 DMA', cat:'Breakouts and Trend', bias:'Bullish', min:215,
     rule: () => `An uptrend testing its rising 50-day average, after running ${SC.pullback.risePct}% above it.`,
@@ -3192,10 +3217,10 @@ const SCANS = [
       if(!(s50 > s200 && s50 > s50p)) return null;
       const dist = (last/s50 - 1)*100;
       if(Math.abs(dist) > SC.pullback.bandPct) return null;
-      let ext = -Infinity;
-      for(let i=n-SC.pullback.lookbackSessions; i<n; i++){ const s = x.sma(50,i); if(s) ext = Math.max(ext, (c[i]/s - 1)*100); }
+      let ext = -Infinity, extI = n-1;
+      for(let i=n-SC.pullback.lookbackSessions; i<n; i++){ const s = x.sma(50,i); if(s && (c[i]/s - 1)*100 > ext){ ext = (c[i]/s - 1)*100; extI = i; } }
       if(ext < SC.pullback.risePct) return null;
-      return { detail: `Close ${fx(last)} is ${fp(dist)} from its rising 50 DMA (${fx(s50)}); it ran ${fp(ext)} above it in the last ${SC.pullback.lookbackSessions} sessions` };
+      return { detail: `Close ${fx(last)} is ${fp(dist)} from its rising 50 DMA (${fx(s50)}); it ran ${fp(ext)} above it in the last ${SC.pullback.lookbackSessions} sessions`, viz: { sma:[50,200], items:[{ k:'mark', i:extI, y:c[extI], label:'+' + fp(ext) + ' above 50 DMA', tone:'amber' }, { k:'mark', i:n-1, y:last, label:'Testing 50 DMA', tone:'green' }] } };
     } },
   { id:'reclaim200', name:'200 DMA Reclaim', cat:'Breakouts and Trend', bias:'Bullish', min:226,
     rule: () => `Back above the 200-day average in the last ${SC.reclaim.lookback} sessions, after ${SC.reclaim.belowSessions} below.`,
@@ -3208,7 +3233,7 @@ const SCANS = [
         if(c[i] <= s) continue;
         let ok = true;
         for(let j=1; j<=SC.reclaim.belowSessions; j++){ const sj = x.sma(200,i-j); if(sj==null || c[i-j] >= sj){ ok = false; break; } }
-        if(ok) return { detail: `Closed back above its 200 DMA (${fx(s)}) ${scanWhen(d)}, after ${SC.reclaim.belowSessions} sessions below` };
+        if(ok) return { detail: `Closed back above its 200 DMA (${fx(s)}) ${scanWhen(d)}, after ${SC.reclaim.belowSessions} sessions below`, viz: { sma:[200], items:[{ k:'span', a:i-SC.reclaim.belowSessions, b:i-1, label:SC.reclaim.belowSessions + ' sessions below', tone:'red' }, { k:'mark', i, y:c[i], label:'Reclaim', tone:'green' }] } };
       }
       return null;
     } },
@@ -3224,7 +3249,7 @@ const SCANS = [
       const lo = x.loOf(n-1-2*g - SC.threeWT.riseLookback, n-1-2*g);
       const rise = (e/lo.v - 1)*100;
       if(rise < SC.threeWT.risePct) return null;
-      return { detail: `Closes ${fx(e)} → ${fx(b)} → ${fx(a)} (5 sessions apart) after a ${fp(rise)} rise; ${fp((1-a/hi)*100)} below the 52-wk high` };
+      return { detail: `Closes ${fx(e)} → ${fx(b)} → ${fx(a)} (5 sessions apart) after a ${fp(rise)} rise; ${fp((1-a/hi)*100)} below the 52-wk high`, viz: { sma:[50], items:[{ k:'zone', a:n-1-2*g, b:n-1, lo:Math.min(a,b,e), hi:Math.max(a,b,e), label:'3 weeks tight', tone:'blue' }, { k:'mark', i:n-1-2*g, y:e, label:'', tone:'blue' }, { k:'mark', i:n-1-g, y:b, label:'', tone:'blue' }, { k:'mark', i:n-1, y:a, label:'', tone:'blue' }, { k:'hline', a:Math.max(0,n-120), b:n-1, y:hi, label:'52-wk high', dashed:true, tone:'amber' }] } };
     } },
   { id:'flatBase', name:'Flat Base', cat:'Bases and Continuation', bias:'Bullish', min:205,
     rule: () => `${SC.flatBase.minWeeks} to ${SC.flatBase.maxWeeks} weeks sideways, no deeper than ${SC.flatBase.maxDepthPct}%, after a ${SC.flatBase.runPct}% run.`,
@@ -3243,14 +3268,14 @@ const SCANS = [
       const run = (c[s]/pre.v - 1)*100;                       // how far up it already was when the base began
       if(run < SC.flatBase.runPct) return null;
       if(h.v < x.hiOf(n-252, n-1).v*(1 - SC.flatBase.baseHighNearPct/100)) return null;
-      return { detail: `${best/5}-week flat base, ${fp((1-l.v/h.v)*100)} deep (${fx(l.v)}–${fx(h.v)}), entered after a ${fp(run)} run` };
+      return { detail: `${best/5}-week flat base, ${fp((1-l.v/h.v)*100)} deep (${fx(l.v)}–${fx(h.v)}), entered after a ${fp(run)} run`, viz: { sma:[50,200], items:[{ k:'seg', a:pre.i, ya:pre.v, b:s, yb:c[s], label:'+' + fp(run) + ' run', tone:'green' }, { k:'zone', a:s, b:n-1, lo:l.v, hi:h.v, label:(best/5) + '-wk flat base', tone:'blue' }] } };
     } },
   { id:'vcp', name:'Volatility Contraction (VCP)', cat:'Bases and Continuation', bias:'Bullish', min:205,
     rule: () => `After a ${SC.vcp.risePct}% rise over six months, two to four shrinking pullbacks, the last under ${SC.vcp.lastMaxDepthPct}% deep.`,
     how: () => `From the highest close of the last ${SC.vcp.window} sessions (reached after a ${SC.vcp.risePct}%+ rise from the lowest close of the ${SC.vcp.riseLookback} sessions before it), pullbacks are counted with a ${SC.vcp.swingPct}% swing threshold. Needs ${SC.vcp.minContractions}–${SC.vcp.maxContractions} of them, each shallower than the previous, the last under ${SC.vcp.lastMaxDepthPct}%. Added so it is a coil and not a slide: today's close is within ${SC.vcp.maxBelowPeakPct}% of that peak and above its 200 DMA.`,
     test(x){
       const a = vcpAnalyze(x);
-      return a ? { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')} after a ${fp(a.rise)} rise` } : null;
+      return a ? { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')} after a ${fp(a.rise)} rise`, viz: a.viz } : null;
     } },
   { id:'vcpPivot', name:'VCP Near Pivot', cat:'Bases and Continuation', bias:'Bullish', min:205,
     rule: () => `A volatility contraction closing within ${SC.vcp.pivotWithinPct}% of the high of its last pullback.`,
@@ -3260,7 +3285,7 @@ const SCANS = [
       if(!a) return null;
       const last = x.c[x.n-1], off = (last/a.lastHigh - 1)*100;
       if(Math.abs(off) > SC.vcp.pivotWithinPct) return null;
-      return { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')}; close ${fx(last)} is ${fp(off)} from the pivot ${fx(a.lastHigh)}` };
+      return { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')}; close ${fx(last)} is ${fp(off)} from the pivot ${fx(a.lastHigh)}`, viz: a.viz };
     } },
   { id:'htf', name:'High Tight Flag (Power Play)', cat:'Bases and Continuation', bias:'Bullish', min:100,
     rule: () => `Roughly doubled in eight weeks or less, then held within ${SC.htf.holdPct}% of the top.`,
@@ -3273,7 +3298,7 @@ const SCANS = [
       if(pk.v / lo.v < SC.htf.doubleRatio) return null;
       const fl = x.loOf(pk.i, n-1);
       if(fl.v < pk.v*(1 - SC.htf.holdPct/100)) return null;
-      return { detail: `Rose ${fp((pk.v/lo.v-1)*100)} in ${Math.round((pk.i-lo.i)/5*10)/10} weeks to ${fx(pk.v)}; since then held within ${fp((1-fl.v/pk.v)*100)} of the top for ${S} sessions` };
+      return { detail: `Rose ${fp((pk.v/lo.v-1)*100)} in ${Math.round((pk.i-lo.i)/5*10)/10} weeks to ${fx(pk.v)}; since then held within ${fp((1-fl.v/pk.v)*100)} of the top for ${S} sessions`, viz: { sma:[50], items:[{ k:'seg', a:lo.i, ya:lo.v, b:pk.i, yb:pk.v, label:'+' + fp((pk.v/lo.v-1)*100), tone:'green' }, { k:'zone', a:pk.i, b:n-1, lo:fl.v, hi:pk.v, label:'Flag', tone:'blue' }, { k:'hline', a:pk.i, b:n-1, y:pk.v*(1 - SC.htf.holdPct/100), label:SC.htf.holdPct + '% floor', dashed:true, tone:'red' }] } };
     } },
   { id:'bullFlag', name:'Bull Flag', cat:'Bases and Continuation', bias:'Bullish', min:205,
     rule: () => `A run of ${SC.bullFlag.runPct}% or more, then a tight channel giving back under half of it.`,
@@ -3290,7 +3315,7 @@ const SCANS = [
       const giveBack = (pk.v - fl.v) / (pk.v - st.v);
       const range = (1 - fl.v/pk.v)*100;
       if(giveBack >= B.maxGiveBackFrac || range > B.channelPct) return null;
-      return { detail: `${fp(run)} run to ${fx(pk.v)}, then ${S} sessions in a ${fp(range)} channel (gave back ${Math.round(giveBack*100)}% of the run)` };
+      return { detail: `${fp(run)} run to ${fx(pk.v)}, then ${S} sessions in a ${fp(range)} channel (gave back ${Math.round(giveBack*100)}% of the run)`, viz: { sma:[50,200], items:[{ k:'seg', a:st.i, ya:st.v, b:pk.i, yb:pk.v, label:'Pole +' + fp(run), tone:'green' }, { k:'zone', a:pk.i, b:n-1, lo:fl.v, hi:pk.v, label:'Flag', tone:'blue' }] } };
     } },
   { id:'darvas', name:'Darvas Box', cat:'Bases and Continuation', bias:'Bullish', min:150,
     rule: () => 'A new 52-week high that held, then a low that held. Price is still in that box.',
@@ -3305,7 +3330,7 @@ const SCANS = [
       if(n-1-low.i < D.minHold) return null;
       const depth = (1 - low.v/top.v)*100;
       if(depth > D.maxDepthPct) return null;
-      return { detail: `Box ${fx(low.v)}–${fx(top.v)} (${fp(depth)} deep): top set ${S} sessions ago and held, bottom set ${n-1-low.i} sessions ago and held` };
+      return { detail: `Box ${fx(low.v)}–${fx(top.v)} (${fp(depth)} deep): top set ${S} sessions ago and held, bottom set ${n-1-low.i} sessions ago and held`, viz: { sma:[50], items:[{ k:'zone', a:top.i, b:n-1, lo:low.v, hi:top.v, label:'Darvas box', tone:'blue' }, { k:'mark', i:top.i, y:top.v, label:'Top', tone:'green' }, { k:'mark', i:low.i, y:low.v, label:'Bottom', tone:'red' }] } };
     } },
   { id:'stage4', name:'Stage 4 Breakdown', cat:'Breakouts and Trend', bias:'Bearish', min:215,
     rule: () => `Broke three months of support in the last ${SC.stage4.lookback} sessions, below a falling 150-day average.`,
@@ -3316,7 +3341,7 @@ const SCANS = [
       if(!(c[n-1] < s150 && s150 < s150p)) return null;
       for(let d=0; d<SC.stage4.lookback; d++){
         const i = n-1-d, sup = x.loOf(i - SC.stage4.supportSessions, i-1);
-        if(c[i] < sup.v) return { detail: `Closed ${fx(c[i])} below ${SC.stage4.supportSessions}-session support ${fx(sup.v)} ${scanWhen(d)}; under a falling 150 DMA (${fx(s150)})` };
+        if(c[i] < sup.v) return { detail: `Closed ${fx(c[i])} below ${SC.stage4.supportSessions}-session support ${fx(sup.v)} ${scanWhen(d)}; under a falling 150 DMA (${fx(s150)})`, viz: { sma:[150], items:[{ k:'hline', a:i-SC.stage4.supportSessions, b:n-1, y:sup.v, label:'3-month support ' + fx(sup.v), dashed:true, tone:'amber' }, { k:'mark', i, y:c[i], label:'Breakdown', tone:'red' }] } };
       }
       return null;
     } }
@@ -3442,7 +3467,7 @@ function computeScanResults(){
       const r = s.test(cx);
       if(!r) return;
       const isNew = (n-1 >= s.min) ? !s.test(cp) : true;
-      scanResults[s.id].push({ sym, detail: r.detail, isNew, close: e.c[n-1], rs, turnover });
+      scanResults[s.id].push({ sym, detail: r.detail, viz: r.viz, isNew, close: e.c[n-1], rs, turnover });
     });
   });
 }
@@ -3508,6 +3533,228 @@ function renderScans(){
     <div class="save-note" style="margin-top:14px;">Scans re-run on the latest stored day every time you open this tab; the stored history is extended daily after the market closes. "new" = matches today but did not match yesterday. Only pattern scans that can be defined on closing prices are included — candlestick patterns need opens/highs/lows, which aren't stored.</div>`;
 }
 let scanLastList = [];
+let scanViewMode = 'charts';        // 'list' | 'charts'
+let scanChartsShown = 36;           // grid is rendered in pages so a 190-match scan doesn't build 190 SVGs at once
+function setScanView(m){ scanViewMode = m; scanChartsShown = 36; renderScans(); }
+function moreScanCharts(){ scanChartsShown += 36; renderScans(); }
+
+// ----- charts -----
+// Drawn from the stored adjusted closes (the same numbers the scans were evaluated on), so what you see is
+// exactly what matched. A scan returns `viz`: { sma:[periods], items:[ zone | hline | mark | seg | span ] },
+// all in index space of the stored series. Closing-price line chart + moving averages + the pattern geometry.
+const TONE = { amber:'var(--amber)', green:'var(--green)', red:'var(--red)', blue:'#6fa8dc' };
+const SMA_COLOR = { 20:'#b48ead', 50:'var(--amber)', 150:'#6fa8dc', 200:'var(--red)' };
+function scanDateAt(ph, n, i){ const k = ph.dates.length - n + i; return (k >= 0 && k < ph.dates.length) ? ph.dates[k] : null; }
+function fmtDay(iso){ if(!iso) return ''; const d = new Date(iso + 'T00:00:00Z'); return d.toLocaleDateString('en-GB', { day:'2-digit', month:'short', timeZone:'UTC' }); }
+function fmtMonYr(iso){ if(!iso) return ''; const d = new Date(iso + 'T00:00:00Z'); return d.toLocaleDateString('en-GB', { month:'short', year:'2-digit', timeZone:'UTC' }); }
+function vizIndices(viz){
+  const v = [];
+  ((viz && viz.items) || []).forEach(it=>{
+    if(it.a != null) v.push(it.a);
+    if(it.b != null) v.push(it.b);
+    if(it.i != null) v.push(it.i);
+  });
+  return v;
+}
+// opt: { w, h, mini, bars (null = fit the pattern), vol }
+function scanChartSvg(sym, e, viz, opt){
+  const c = e.c, n = c.length, ph = priceHistory;
+  const W = opt.w, H = opt.h, mini = !!opt.mini;
+  const padL = 6, padR = mini ? 6 : 58, padT = mini ? 6 : 12, padB = mini ? 6 : 22;
+  const volH = (!mini && opt.vol) ? Math.round(H*0.14) : 0;
+  const plotW = W - padL - padR, plotH = H - padT - padB - volH;
+  // visible window
+  const idx = vizIndices(viz);
+  let start;
+  if(opt.bars) start = Math.max(0, n - opt.bars);
+  else {
+    const need = idx.length ? Math.min.apply(null, idx) : n - 60;
+    start = Math.max(0, Math.min(need - 12, n - 75));
+  }
+  const cnt = n - start;
+  const xs = i => padL + (i - start) / Math.max(1, n - 1 - start) * plotW;
+  // moving averages (simple), computed from a prefix sum so they exist before the window too
+  const ps = scanPrefix(c);
+  const smaAt = (k, i) => (i+1-k < 0) ? null : (ps[i+1] - ps[i+1-k]) / k;
+  // y range: closes + pattern geometry (+ moving averages only if they are near the price range)
+  let lo = Infinity, hi = -Infinity;
+  for(let i=start; i<n; i++){ if(c[i] < lo) lo = c[i]; if(c[i] > hi) hi = c[i]; }
+  ((viz && viz.items) || []).forEach(it=>{
+    [it.lo, it.hi, it.y, it.ya, it.yb].forEach(v=>{ if(v!=null){ if(v < lo) lo = v; if(v > hi) hi = v; } });
+  });
+  const span0 = hi - lo || 1;
+  const smaList = (viz && viz.sma) || [];
+  smaList.forEach(k=>{ for(let i=start; i<n; i++){ const v = smaAt(k, i); if(v!=null && v >= lo - span0*0.15 && v <= hi + span0*0.15){ if(v < lo) lo = v; if(v > hi) hi = v; } } });
+  const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+  const ys = v => padT + (1 - (v - lo) / (hi - lo)) * plotH;
+  const clipId = 'cl' + Math.random().toString(36).slice(2, 8);
+  let g = `<defs><clipPath id="${clipId}"><rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"/></clipPath></defs>`;
+  // grid + y labels (large only)
+  if(!mini){
+    for(let k=0; k<=4; k++){
+      const v = lo + (hi - lo) * k / 4, y = ys(v);
+      g += `<line x1="${padL}" x2="${padL+plotW}" y1="${y}" y2="${y}" style="stroke:var(--line)" stroke-width="1"/>`;
+      g += `<text x="${W-padR+6}" y="${y+3}" style="fill:var(--text-dim)" font-size="10">${fx(v)}</text>`;
+    }
+    // x labels: month-year ticks
+    const ticks = 5;
+    for(let k=0; k<=ticks; k++){
+      const i = Math.round(start + (n-1-start) * k / ticks), d = scanDateAt(ph, n, i);
+      g += `<text x="${xs(i)}" y="${H-padB+14}" text-anchor="${k===0?'start':(k===ticks?'end':'middle')}" style="fill:var(--text-dim)" font-size="10">${cnt > 140 ? fmtMonYr(d) : fmtDay(d)}</text>`;
+    }
+  }
+  const items = (viz && viz.items) || [];
+  // 1) spans and zones sit behind the price
+  items.filter(it=>it.k==='span').forEach(it=>{
+    const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b);
+    g += `<rect x="${x1}" y="${padT}" width="${Math.max(1,x2-x1)}" height="${plotH}" style="fill:${TONE[it.tone]||TONE.blue}" fill-opacity="0.10"/>`;
+    if(!mini && it.label) g += `<text x="${x1+3}" y="${padT+11}" font-size="10" style="fill:${TONE[it.tone]||TONE.blue}">${escapeHtml(it.label)}</text>`;
+  });
+  items.filter(it=>it.k==='zone').forEach(it=>{
+    const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b), y1 = ys(it.hi), y2 = ys(it.lo);
+    g += `<rect x="${x1}" y="${y1}" width="${Math.max(2,x2-x1)}" height="${Math.max(2,y2-y1)}" style="fill:${TONE[it.tone]||TONE.blue};stroke:${TONE[it.tone]||TONE.blue}" fill-opacity="0.16" stroke-opacity="0.55" stroke-dasharray="3 2"/>`;
+    if(!mini && it.label) g += `<text x="${x1+4}" y="${Math.max(padT+10, y1-4)}" font-size="10" style="fill:${TONE[it.tone]||TONE.blue}">${escapeHtml(it.label)}</text>`;
+  });
+  // 2) price area + moving averages + price line
+  let line = '', area = '';
+  for(let i=start; i<n; i++){ const px = xs(i).toFixed(1), py = ys(c[i]).toFixed(1); line += (i===start ? 'M' : 'L') + px + ' ' + py; }
+  area = line + `L${xs(n-1).toFixed(1)} ${padT+plotH}L${xs(start).toFixed(1)} ${padT+plotH}Z`;
+  g += `<g clip-path="url(#${clipId})"><path d="${area}" style="fill:var(--amber);stroke:none" fill-opacity="0.06"/>`;
+  smaList.forEach(k=>{
+    let d = '';
+    for(let i=start; i<n; i++){ const v = smaAt(k, i); if(v==null) continue; d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1); }
+    if(d) g += `<path d="${d}" fill="none" style="stroke:${SMA_COLOR[k]||'var(--text-dim)'}" stroke-width="1.2" stroke-opacity="0.9"/>`;
+  });
+  g += `<path d="${line}" fill="none" style="stroke:var(--text)" stroke-width="${mini?1.4:1.8}" stroke-linejoin="round"/></g>`;
+  // 3) lines, segments, marks on top
+  items.filter(it=>it.k==='hline').forEach(it=>{
+    const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b), y = ys(it.y), col = TONE[it.tone]||TONE.amber;
+    g += `<line x1="${x1}" x2="${x2}" y1="${y}" y2="${y}" style="stroke:${col}" stroke-width="1.2" ${it.dashed?'stroke-dasharray="5 3"':''}/>`;
+    if(!mini && it.label) g += `<text x="${x2-3}" y="${y+12}" text-anchor="end" font-size="10" style="fill:${col}">${escapeHtml(it.label)}</text>`;
+  });
+  items.filter(it=>it.k==='seg').forEach(it=>{
+    const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b), col = TONE[it.tone]||TONE.green;
+    const ya = ys(it.ya), yb = ys(it.yb);
+    g += `<line x1="${x1}" y1="${ya}" x2="${x2}" y2="${yb}" style="stroke:${col}" stroke-width="${mini?2:2.6}" stroke-opacity="0.75" stroke-linecap="round"/>`;
+    if(!mini && it.label) g += `<text x="${(x1+x2)/2-6}" y="${(ya+yb)/2}" text-anchor="end" font-size="10" style="fill:${col}">${escapeHtml(it.label)}</text>`;
+  });
+  items.filter(it=>it.k==='mark').forEach(it=>{
+    if(it.i < start) return;
+    const x = xs(it.i), y = ys(it.y), col = TONE[it.tone]||TONE.amber;
+    g += `<circle cx="${x}" cy="${y}" r="${mini?2.8:3.8}" style="fill:${col};stroke:var(--panel)" stroke-width="1"/>`;
+    if(!mini && it.label){
+      const anchor = x > W - padR - 90 ? 'end' : 'start', dx = anchor === 'end' ? -7 : 7;
+      g += `<text x="${x+dx}" y="${y-7}" text-anchor="${anchor}" font-size="10" style="fill:${col}">${escapeHtml(it.label)}</text>`;
+    }
+  });
+  // last close marker
+  g += `<circle cx="${xs(n-1)}" cy="${ys(c[n-1])}" r="${mini?2.5:3.5}" style="fill:var(--text)"/>`;
+  // volume strip (last 50 sessions only — that is all that is stored)
+  if(volH){
+    const v = e.v, vn = v.length, vmax = Math.max.apply(null, v.slice(Math.max(0, vn - cnt))) || 1, base = H - padB;
+    const bw = Math.max(1, plotW / cnt * 0.7);
+    for(let j=0; j<vn; j++){
+      const i = n - vn + j;
+      if(i < start || !v[j]) continue;
+      const bh = v[j] / vmax * (volH - 4), up = i === 0 || c[i] >= c[i-1];
+      g += `<rect x="${xs(i) - bw/2}" y="${base - bh}" width="${bw}" height="${bh}" style="fill:${up?'var(--green)':'var(--red)'}" fill-opacity="0.45"/>`;
+    }
+    g += `<text x="${padL+2}" y="${base - volH + 8}" font-size="9" style="fill:var(--text-dim)">Volume (last ${vn} sessions)</text>`;
+  }
+  // hover layer (large only)
+  if(!mini) g += `<line id="ch-x" x1="0" x2="0" y1="${padT}" y2="${padT+plotH}" style="stroke:var(--text-dim)" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>` +
+    `<text id="ch-readout" x="${padL+6}" y="${padT+11}" font-size="11" style="fill:var(--text)"></text>`;
+  return { svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeHtml(sym)} price chart" style="display:block;background:transparent">${g}</svg>`,
+           geom: { start, n, padL, plotW, W, smaList, smaAt, ph } };
+}
+function bindChartHover(svgHost, sym, e, geom){
+  const svg = svgHost.querySelector('svg');
+  const xl = svg.querySelector('#ch-x'), ro = svg.querySelector('#ch-readout');
+  if(!svg || !xl || !ro) return;
+  const c = e.c, n = geom.n;
+  svg.addEventListener('mousemove', ev=>{
+    const r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * geom.W;
+    const i = Math.round(geom.start + (vx - geom.padL) / geom.plotW * (n - 1 - geom.start));
+    if(i < geom.start || i > n-1){ xl.setAttribute('visibility', 'hidden'); ro.textContent = ''; return; }
+    const x = geom.padL + (i - geom.start) / Math.max(1, n - 1 - geom.start) * geom.plotW;
+    xl.setAttribute('x1', x); xl.setAttribute('x2', x); xl.setAttribute('visibility', 'visible');
+    const d = scanDateAt(geom.ph, n, i), vi = e.v.length - (n - i);
+    const vol = vi >= 0 && e.v[vi] ? ' · vol ' + Math.round(e.v[vi]).toLocaleString('en-IN') : '';
+    const smas = geom.smaList.map(k=>{ const v = geom.smaAt(k, i); return v==null ? '' : ` · ${k} DMA ${fx(v)}`; }).join('');
+    ro.textContent = `${d || ''}  close ${fx(c[i])}${smas}${vol}`;
+  });
+  svg.addEventListener('mouseleave', ()=>{ xl.setAttribute('visibility', 'hidden'); ro.textContent = ''; });
+}
+
+// ----- chart grid + modal -----
+function scanChartCardHtml(r, idx){
+  const e = priceHistory.s[r.sym];
+  const { svg } = scanChartSvg(r.sym, e, r.viz, { w: 300, h: 150, mini: true });
+  const chg = e.c.length > 1 ? (e.c[e.c.length-1] / e.c[e.c.length-2] - 1) * 100 : null;
+  return `<div class="scan-chart-card" onclick="openScanChart(${idx})">
+    <div class="scc-head"><span class="scc-sym">${escapeHtml(r.sym)}${r.isNew ? ' <span class="scan-new">NEW</span>' : ''}</span>
+      <span class="scc-px">${fx(r.close)} <span class="${chg==null?'':(chg>=0?'pos':'neg')}">${chg==null?'':(chg>=0?'+':'')+chg.toFixed(1)+'%'}</span></span></div>
+    <div class="scc-name">${escapeHtml(r.name || '')}</div>
+    ${svg}
+    <div class="scc-why">${escapeHtml(r.detail)}</div>
+  </div>`;
+}
+let scanChartIdx = -1, scanChartBars = null;   // null = fit the pattern
+function openScanChart(idx){ scanChartIdx = idx; scanChartBars = null; renderScanChartModal(); }
+function closeScanChart(){ scanChartIdx = -1; const m = document.getElementById('scan-chart-modal'); if(m) m.style.display = 'none'; }
+function stepScanChart(d){ const n = scanLastList.length; if(!n) return; scanChartIdx = (scanChartIdx + d + n) % n; scanChartBars = null; renderScanChartModal(); }
+function setScanChartBars(b){ scanChartBars = b; renderScanChartModal(); }
+function ensureScanChartModal(){
+  let m = document.getElementById('scan-chart-modal');
+  if(!m){
+    m = document.createElement('div');
+    m.id = 'scan-chart-modal';
+    m.className = 'scan-modal-backdrop';
+    m.addEventListener('click', ev=>{ if(ev.target === m) closeScanChart(); });
+    document.body.appendChild(m);
+    document.addEventListener('keydown', ev=>{
+      if(scanChartIdx < 0) return;
+      if(ev.key === 'Escape') closeScanChart();
+      else if(ev.key === 'ArrowRight') stepScanChart(1);
+      else if(ev.key === 'ArrowLeft') stepScanChart(-1);
+    });
+  }
+  return m;
+}
+function renderScanChartModal(){
+  const r = scanLastList[scanChartIdx];
+  if(!r) return;
+  const s = SCANS.find(x=>x.id===scanOpen), e = priceHistory.s[r.sym];
+  const m = ensureScanChartModal();
+  const chart = scanChartSvg(r.sym, e, r.viz, { w: 940, h: 440, bars: scanChartBars, vol: true });
+  const watched = watchlist.includes(r.sym), q = escapeHtml(r.sym).replace(/'/g, "\\'");
+  const smaLegend = ((r.viz && r.viz.sma) || []).map(k=>`<span class="lg"><i style="background:${SMA_COLOR[k]||'var(--text-dim)'}"></i>${k} DMA</span>`).join('');
+  const bar = (label, v) => `<button class="${scanChartBars===v?'active':''}" onclick="setScanChartBars(${v})">${label}</button>`;
+  m.innerHTML = `<div class="scan-modal-panel">
+    <div class="scan-modal-top">
+      <div>
+        <div class="scans-title" style="font-size:20px;">${escapeHtml(r.sym)} <span style="font-size:13px; font-weight:normal; color:var(--text-dim);">${escapeHtml(r.name || '')}</span>
+          ${r.isNew ? '<span class="scan-new">NEW</span>' : ''}</div>
+        <div class="save-note" style="margin:2px 0 0;">${escapeHtml(s.name)} <span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span> · ${scanChartIdx+1} of ${scanLastList.length} · close ${fx(r.close)}${r.crore!=null ? ' · ' + formatCrore(r.crore) : ''}${r.rs!=null ? ' · RS ' + r.rs : ''}</div>
+      </div>
+      <div class="scan-modal-actions">
+        <button class="ghost small" onclick="stepScanChart(-1)" title="Previous (←)">‹ Prev</button>
+        <button class="ghost small" onclick="stepScanChart(1)" title="Next (→)">Next ›</button>
+        <button class="ghost small" ${watched?'disabled':''} onclick="addScanToWatchlist('${q}')">${watched?'✓ In watchlist':'+ Watch'}</button>
+        <a class="ghost-link" href="https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(r.sym.replace(/[&-]/g,'_'))}" target="_blank" rel="noopener noreferrer">TradingView ↗</a>
+        <button class="ghost small" onclick="closeScanChart()" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="scan-modal-why">${escapeHtml(r.detail)}</div>
+    <div class="scan-chart-ctl"><span>Range:</span>${bar('Pattern', null)}${bar('3M', 63)}${bar('6M', 126)}${bar('1Y', 252)}
+      <span class="lg"><i style="background:var(--text)"></i>Close</span>${smaLegend}</div>
+    <div id="scan-chart-host">${chart.svg}</div>
+    <div class="save-note">Closing prices adjusted for splits/bonuses/dividends — the same series the scan was run on. Hover for values · ← → to step through matches.</div>
+  </div>`;
+  m.style.display = 'flex';
+  bindChartHover(document.getElementById('scan-chart-host'), r.sym, e, chart.geom);
+}
+
 function renderScanDetail(){
   const s = SCANS.find(x=>x.id===scanOpen);
   let rows = scanResults[s.id].filter(scanPass).map(r=>Object.assign({}, r, { crore: mcapCrore[r.sym] ?? null, name: scanNames[r.sym] || '', industry: scanIndustry[r.sym] || '' }));
@@ -3522,23 +3769,17 @@ function renderScanDetail(){
   scanLastList = rows;
   const arrow = by => scanSortState.by===by ? (scanSortState.dir==='desc' ? ' ▼' : ' ▲') : '';
   const th = (by, label) => `<th style="cursor:pointer; text-align:right;" onclick="setScanSort('${by}')">${label}${arrow(by)}</th>`;
-  return `
-    <div class="panel">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-        <div>
-          <button class="ghost small" style="margin:0 0 8px;" onclick="closeScan()">← All scans</button>
-          <div class="scans-title" style="font-size:18px;">${escapeHtml(s.name)} <span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span> ${tipIcon('scan:'+s.id)}</div>
-          <div class="save-note" style="margin:4px 0 0; max-width:720px;">${escapeHtml(s.rule())}</div>
-        </div>
-        <div style="display:flex; gap:6px;">
-          <button class="ghost small" style="margin:0;" onclick="copyScanTv(this)" ${rows.length?'':'disabled'} title="Copies NSE:SYMBOL,… for pasting into a TradingView watchlist">Copy TV</button>
-          <button class="ghost small" style="margin:0;" onclick="exportScanCsv()" ${rows.length?'':'disabled'}>Export CSV</button>
-        </div>
-      </div>
-      <div class="save-note">${rows.length} match${rows.length===1?'':'es'}${rows.filter(r=>r.isNew).length ? ` · ${rows.filter(r=>r.isNew).length} new today` : ''}</div>
-      ${rows.length ? `<div class="stock-table-list" style="max-height:760px; margin-top:8px;"><table style="font-size:13px;">
+  const nNew = rows.filter(r=>r.isNew).length;
+  let body;
+  if(!rows.length) body = '<div class="empty" style="margin-top:10px;">No matches today with the current filters.</div>';
+  else if(scanViewMode === 'charts'){
+    const shown = rows.slice(0, scanChartsShown);
+    body = `<div class="scan-chart-grid">${shown.map((r,i)=>scanChartCardHtml(r, i)).join('')}</div>` +
+      (rows.length > shown.length ? `<div style="text-align:center; margin-top:12px;"><button class="ghost small" onclick="moreScanCharts()">Show ${Math.min(36, rows.length - shown.length)} more (${rows.length - shown.length} left)</button></div>` : '');
+  } else {
+    body = `<div class="stock-table-list" style="max-height:760px; margin-top:8px;"><table style="font-size:13px;">
         <tr><th>Stock</th>${th('crore','Mcap (₹ Cr)')}${th('close','Price')}${th('rs','RS vs 750')}${th('turnover','Avg turnover (₹ Cr)')}<th>Why it matches</th><th></th></tr>
-        ${rows.map(r=>{
+        ${rows.map((r,i)=>{
           const watched = watchlist.includes(r.sym);
           const q = escapeHtml(r.sym).replace(/'/g,"\\'");
           return `<tr>
@@ -3549,10 +3790,28 @@ function renderScanDetail(){
             <td class="${rsRatingClass(r.rs)}" style="text-align:right;">${r.rs ?? '—'}</td>
             <td style="text-align:right;">${r.turnover==null ? '—' : r.turnover.toFixed(1)}</td>
             <td style="font-size:12px; min-width:260px;">${escapeHtml(r.detail)}</td>
-            <td><button class="ghost small" style="margin:0; padding:1px 6px;" ${watched?'disabled':''} onclick="addScanToWatchlist('${q}')">${watched?'✓':'+ Watch'}</button></td>
+            <td style="white-space:nowrap;"><button class="ghost small" style="margin:0; padding:1px 6px;" onclick="openScanChart(${i})">📈 Chart</button>
+              <button class="ghost small" style="margin:0 0 0 4px; padding:1px 6px;" ${watched?'disabled':''} onclick="addScanToWatchlist('${q}')">${watched?'✓':'+ Watch'}</button></td>
           </tr>`;
         }).join('')}
-      </table></div>` : '<div class="empty" style="margin-top:10px;">No matches today with the current filters.</div>'}
+      </table></div>`;
+  }
+  return `
+    <div class="panel">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+        <div>
+          <button class="ghost small" style="margin:0 0 8px;" onclick="closeScan()">← All scans</button>
+          <div class="scans-title" style="font-size:18px;">${escapeHtml(s.name)} <span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span> ${tipIcon('scan:'+s.id)}</div>
+          <div class="save-note" style="margin:4px 0 0; max-width:720px;">${escapeHtml(s.rule())}</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <div class="scan-cats" style="margin:0;"><button class="${scanViewMode==='charts'?'active':''}" onclick="setScanView('charts')">Charts</button><button class="${scanViewMode==='list'?'active':''}" onclick="setScanView('list')">List</button></div>
+          <button class="ghost small" style="margin:0;" onclick="copyScanTv(this)" ${rows.length?'':'disabled'} title="Copies NSE:SYMBOL,… for pasting into a TradingView watchlist">Copy TV</button>
+          <button class="ghost small" style="margin:0;" onclick="exportScanCsv()" ${rows.length?'':'disabled'}>Export CSV</button>
+        </div>
+      </div>
+      <div class="save-note">${rows.length} match${rows.length===1?'':'es'}${nNew ? ` · ${nNew} new today` : ''}${scanViewMode==='charts' ? ' · click a chart for the full view' : ''}</div>
+      ${body}
     </div>`;
 }
 async function addScanToWatchlist(sym){
@@ -3560,6 +3819,7 @@ async function addScanToWatchlist(sym){
   watchlist.push(sym);
   renderWatchlist();
   renderScans();
+  if(scanChartIdx >= 0) renderScanChartModal();
   if(await saveWatchlist()) fetchNews();
 }
 async function copyScanTv(btn){
