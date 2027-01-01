@@ -268,6 +268,20 @@
   .scan-new{font-size:10px; font-weight:bold; text-transform:uppercase; letter-spacing:0.4px; color:var(--green); border:1px solid var(--green); border-radius:3px; padding:0 5px; margin-left:6px; vertical-align:middle;}
   .scan-rule{font-size:12px; color:var(--text-dim); line-height:1.45; flex:1;}
   .scan-card-foot{text-align:right; min-height:16px;}
+  .scan-catalyst{margin-top:14px; border-top:1px solid var(--line); padding-top:10px;}
+  .cat-head{margin-bottom:6px;}
+  .cat-cols{display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:18px;}
+  @media (max-width:800px){.cat-cols{grid-template-columns:1fr;}}
+  .cat-sub{font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:var(--text-dim); margin:8px 0 2px;}
+  .cat-item{padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; line-height:1.4;}
+  .cat-item a{color:var(--text); text-decoration:none;} .cat-item a:hover{color:var(--amber);}
+  .cat-item .src{font-size:10px; color:var(--text-dim); margin-top:1px;}
+  .cat-type{display:inline-block; font-size:9px; font-weight:bold; text-transform:uppercase; letter-spacing:0.4px; padding:0 5px; border-radius:3px; border:1px solid var(--line); color:var(--text-dim); margin-right:4px; vertical-align:middle;}
+  .cat-type.cat-positive{color:var(--green); border-color:var(--green);}
+  .cat-type.cat-negative{color:var(--red); border-color:var(--red);}
+  .scc-cat{font-size:11px; margin-top:4px; padding:3px 6px; border-left:3px solid var(--line); background:var(--panel); line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+  .scc-cat.cat-positive{border-left-color:var(--green);} .scc-cat.cat-negative{border-left-color:var(--red);}
+  .cat-chip-positive{border-color:var(--green); color:var(--green);} .cat-chip-negative{border-color:var(--red); color:var(--red);}
   .scans-layout{display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:16px; align-items:start;}
   .scans-aside{position:sticky; top:12px;}
   @media (max-width:1100px){.scans-layout{grid-template-columns:1fr;} .scans-aside{position:static;}}
@@ -3892,6 +3906,7 @@ function scanChartCardHtml(r, idx){
     <div class="scc-name">${escapeHtml(r.name || '')}${r.industry ? ' · <b>' + escapeHtml(r.industry) + '</b>' : ''}</div>
     ${svg}
     <div class="scc-why">${escapeHtml(r.detail)}</div>
+    ${r.cat ? `<div class="scc-cat cat-${r.cat.tone}"><b>${escapeHtml(r.cat.type)}</b> · ${escapeHtml(r.cat.title)}</div>` : ''}
   </div>`;
 }
 let scanChartIdx = -1, scanChartBars = null;   // null = fit the pattern
@@ -3928,15 +3943,7 @@ function renderScanChartModal(){
   const watched = watchlist.includes(r.sym), q = escapeHtml(r.sym).replace(/'/g, "\\'");
   const tvSym = 'NSE:' + r.sym.replace(/[&-]/g, '_');          // for the "Open in TradingView" link (your own account has NSE data)
   const tvEmbed = 'BSE:' + r.sym.replace(/[&-]/g, '_');        // TradingView's free embed does not serve NSE stocks, but does serve the BSE listing
-  const hi52 = Math.max.apply(null, e.c), vr = scanVolRatio(e);
-  const chips = [
-    r.industry ? `Sector: ${r.industry}` : null,
-    r.rs != null ? `RS ${r.rs}` : null,
-    r.crore != null ? formatCrore(r.crore) : null,
-    r.turnover != null ? `Turnover ₹${r.turnover.toFixed(1)} Cr/day` : null,
-    `${fp((1 - r.close/hi52)*100)} below 52-wk high`,
-    vr != null ? `Volume today ${vr.toFixed(1)}× avg` : null
-  ].filter(Boolean).map((t,i)=>`<span class="chip${t.startsWith('Volume') && vr>=1.5 ? ' chip-hot' : ''}${t.startsWith('Sector') ? ' chip-sector' : ''}">${escapeHtml(t)}</span>`).join('');
+  const chipsHtml = scanChipsHtml(r, e);
   const bar = (label, v) => `<button class="${scanChartBars===v?'active':''}" onclick="setScanChartBars(${v})">${label}</button>`;
   let body = '', chart = null;
   if(scanChartTab === 'tv'){
@@ -3966,12 +3973,14 @@ function renderScanChartModal(){
         <button class="ghost small" onclick="closeScanChart()" title="Close (Esc)">✕</button>
       </div>
     </div>
-    <div class="scan-chips">${chips}</div>
+    <div class="scan-chips" id="scan-chips-box">${chipsHtml}</div>
     <div class="scan-modal-why">${escapeHtml(r.detail)}</div>
     <div class="scan-tabs"><button class="${scanChartTab==='pattern'?'active':''}" onclick="setScanChartTab('pattern')">Pattern chart</button><button class="${scanChartTab==='tv'?'active':''}" onclick="setScanChartTab('tv')">Candles · TradingView (BSE)</button></div>
     ${body}
+    <div class="scan-catalyst" id="scan-catalyst-box">${catalystBoxHtml(r.sym)}</div>
   </div>`;
   m.style.display = 'flex';
+  fetchCatalyst(r.sym).then(()=>paintCatalyst(r.sym));
   if(scanChartTab === 'tv'){
     if(typeof TradingView === 'undefined'){
       document.getElementById('tv-scan-host').innerHTML = '<div class="empty">TradingView\'s script did not load (an ad-blocker or privacy setting can block it). Use "Open in TradingView" instead.</div>';
@@ -3988,9 +3997,83 @@ function renderScanChartModal(){
   }
 }
 
+// ----- catalysts (api/catalyst.js): company news (30d), NSE filings, sector news. Keyword-tagged, not analysis. -----
+let scanCatalysts = {};   // sym -> { status:'loading'|'ok'|'err', data, at, error }
+const CAT_TTL_MS = 30 * 60 * 1000;
+function catCacheGet(sym){ try { const o = JSON.parse(localStorage.getItem('cat_v1_' + sym) || 'null'); if(o && o.status === 'ok' && Date.now() - o.at < CAT_TTL_MS) return o; } catch(e){} return null; }
+function catCacheSet(sym, o){ try { localStorage.setItem('cat_v1_' + sym, JSON.stringify(o)); } catch(e){} }
+async function fetchCatalyst(sym, force){
+  const cur = scanCatalysts[sym];
+  if(!force && cur && (cur.status === 'ok' || cur.status === 'loading')) return cur;
+  const hit = !force && catCacheGet(sym);
+  if(hit){ scanCatalysts[sym] = hit; return hit; }
+  scanCatalysts[sym] = { status:'loading' };
+  try {
+    const url = `/api/catalyst?sym=${encodeURIComponent(sym)}&name=${encodeURIComponent(scanNames[sym] || '')}&industry=${encodeURIComponent(scanIndustry[sym] || '')}`;
+    const d = await (await fetch(url)).json();
+    if(d.error) throw new Error(d.error);
+    scanCatalysts[sym] = { status:'ok', data:d, at:Date.now() };
+    catCacheSet(sym, scanCatalysts[sym]);
+  } catch(e){ scanCatalysts[sym] = { status:'err', error: e.message || String(e) }; }
+  return scanCatalysts[sym];
+}
+function retryCatalyst(sym){ fetchCatalyst(sym, true).then(()=>paintCatalyst(sym)); paintCatalyst(sym); }
+const catLink = (url, text) => isHttpUrl(url) ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>` : escapeHtml(text);
+function catalystBoxHtml(sym){
+  const c = scanCatalysts[sym];
+  const head = `<div class="cat-head"><b>Catalysts</b><span class="save-note" style="margin:0 0 0 8px;">company news (30 days) · NSE filings · sector news (14 days)</span></div>`;
+  if(!c || c.status === 'loading') return head + '<div class="save-note">Loading the latest announcements and news…</div>';
+  if(c.status === 'err') return head + `<div class="empty">Could not load catalysts (${escapeHtml(c.error)}). <a style="cursor:pointer; text-decoration:underline;" onclick="retryCatalyst('${escapeHtml(sym)}')">Retry</a></div>`;
+  const d = c.data;
+  const item = it => `<div class="cat-item"><span class="cat-type cat-${it.tone}">${escapeHtml(it.type)}</span> ${catLink(it.link, it.title)}<div class="src">${escapeHtml(it.source || '')} · ${newsAgeLabel(it.pubDate)}</div></div>`;
+  const ex = (d.exchange && d.exchange.length) ? `<div class="cat-sub">Exchange filings (NSE — the latest day or so)</div>` +
+    d.exchange.map(e=>`<div class="cat-item"><span class="cat-type cat-neutral">Filing</span> ${catLink(e.link, e.subject)}<div class="src">${escapeHtml(e.text || '')} · ${newsAgeLabel(e.pubDate)}</div></div>`).join('') : '';
+  const co = `<div class="cat-sub">Company news — last 30 days</div>` + ((d.company && d.company.length) ? d.company.map(item).join('') : '<div class="save-note">No company headlines found for the last 30 days (small companies are often thinly covered).</div>');
+  const sec = `<div class="cat-sub">Sector${d.industry ? ' — ' + escapeHtml(d.industry) : ''}</div>` + ((d.sector && d.sector.length) ? d.sector.map(item).join('') : '<div class="save-note">No recent sector headlines.</div>');
+  return head + `<div class="cat-cols"><div>${ex}${co}</div><div>${sec}</div></div>
+    <div class="save-note">Tags and tone are keyword rules on the headline, not analysis — open the headline before relying on it. News via Google News; filings via NSE's announcement feed (it keeps only about the last day).</div>`;
+}
+function scanChipsHtml(r, e){
+  const hi52 = Math.max.apply(null, e.c), vr = scanVolRatio(e);
+  const cc = scanCatalysts[r.sym], top = cc && cc.status === 'ok' && cc.data.top;
+  const list = [
+    [r.industry ? `Sector: ${r.industry}` : null, 'chip-sector'],
+    [top ? `Catalyst: ${top.type} · ${newsAgeLabel(top.pubDate)}` : null, 'cat-chip cat-chip-' + (top ? top.tone : 'neutral')],
+    [r.rs != null ? `RS ${r.rs}` : null, ''],
+    [r.crore != null ? formatCrore(r.crore) : null, ''],
+    [r.turnover != null ? `Turnover ₹${r.turnover.toFixed(1)} Cr/day` : null, ''],
+    [`${fp((1 - r.close/hi52)*100)} below 52-wk high`, ''],
+    [vr != null ? `Volume today ${vr.toFixed(1)}× avg` : null, vr != null && vr >= 1.5 ? 'chip-hot' : '']
+  ];
+  return list.filter(x=>x[0]).map(x=>`<span class="chip ${x[1]}">${escapeHtml(x[0])}</span>`).join('');
+}
+// repaint just the catalyst box + chips of the open chart window (never the whole modal: that would reload the TradingView widget)
+function paintCatalyst(sym){
+  const r = scanLastList[scanChartIdx];
+  if(!r || r.sym !== sym) return;
+  const box = document.getElementById('scan-catalyst-box'), chips = document.getElementById('scan-chips-box');
+  if(box) box.innerHTML = catalystBoxHtml(sym);
+  if(chips) chips.innerHTML = scanChipsHtml(r, priceHistory.s[sym]);
+}
+// Annotate the whole current list: fetch catalysts for up to 40 matches, 2 at a time (Google News rate-limits bursts)
+let catBatchRunning = false;
+async function loadScanCatalysts(btn){
+  if(catBatchRunning) return;
+  catBatchRunning = true;
+  const syms = scanLastList.slice(0, 40).map(r=>r.sym).filter(sym=>!(scanCatalysts[sym] && scanCatalysts[sym].status === 'ok'));
+  let done = 0, repaintTimer = null;
+  const tick = () => { if(btn) btn.textContent = `Loading catalysts ${done}/${syms.length}…`; if(!repaintTimer) repaintTimer = setTimeout(()=>{ repaintTimer = null; renderScans(); }, 500); };
+  tick();
+  const queue = syms.slice();
+  const worker = async () => { while(queue.length){ const sym = queue.shift(); await fetchCatalyst(sym); done++; tick(); await new Promise(r=>setTimeout(r, 350)); } };
+  await Promise.all([worker(), worker()]);
+  catBatchRunning = false;
+  renderScans();
+}
+
 function renderScanDetail(){
   const s = SCANS.find(x=>x.id===scanOpen);
-  let rows = scanResults[s.id].filter(scanPass).map(r=>Object.assign({}, r, { crore: mcapCrore[r.sym] ?? null, name: scanNames[r.sym] || '', industry: scanIndustry[r.sym] || '' }));
+  let rows = scanResults[s.id].filter(scanPass).map(r=>Object.assign({}, r, { crore: mcapCrore[r.sym] ?? null, name: scanNames[r.sym] || '', industry: scanIndustry[r.sym] || '', cat: (scanCatalysts[r.sym] && scanCatalysts[r.sym].status === 'ok') ? scanCatalysts[r.sym].data.top : null }));
   const val = r => scanSortState.by==='new' ? (r.isNew?1:0) : r[scanSortState.by];
   rows.sort((a,b)=>{
     const va = val(a), vb = val(b);
@@ -4011,7 +4094,7 @@ function renderScanDetail(){
       (rows.length > shown.length ? `<div style="text-align:center; margin-top:12px;"><button class="ghost small" onclick="moreScanCharts()">Show ${Math.min(36, rows.length - shown.length)} more (${rows.length - shown.length} left)</button></div>` : '');
   } else {
     body = `<div class="stock-table-list" style="max-height:760px; margin-top:8px;"><table style="font-size:13px;">
-        <tr><th>Stock</th>${th('crore','Mcap (₹ Cr)')}${th('close','Price')}${th('rs','RS vs 750')}${th('turnover','Avg turnover (₹ Cr)')}<th>Why it matches</th><th></th></tr>
+        <tr><th>Stock</th>${th('crore','Mcap (₹ Cr)')}${th('close','Price')}${th('rs','RS vs 750')}${th('turnover','Avg turnover (₹ Cr)')}<th>Why it matches</th><th>Catalyst</th><th></th></tr>
         ${rows.map((r,i)=>{
           const watched = watchlist.includes(r.sym);
           const q = escapeHtml(r.sym).replace(/'/g,"\\'");
@@ -4023,6 +4106,7 @@ function renderScanDetail(){
             <td class="${rsRatingClass(r.rs)}" style="text-align:right;">${r.rs ?? '—'}</td>
             <td style="text-align:right;">${r.turnover==null ? '—' : r.turnover.toFixed(1)}</td>
             <td style="font-size:12px; min-width:260px;">${escapeHtml(r.detail)}</td>
+            <td style="font-size:12px; min-width:220px;">${r.cat ? `<span class="cat-type cat-${r.cat.tone}">${escapeHtml(r.cat.type)}</span> ${escapeHtml(r.cat.title)}` : '<span class="save-note" style="margin:0;">—</span>'}</td>
             <td style="white-space:nowrap;"><button class="ghost small" style="margin:0; padding:1px 6px;" onclick="openScanChart(${i})">📈 Chart</button>
               <button class="ghost small" style="margin:0 0 0 4px; padding:1px 6px;" ${watched?'disabled':''} onclick="addScanToWatchlist('${q}')">${watched?'✓':'+ Watch'}</button></td>
           </tr>`;
@@ -4039,6 +4123,7 @@ function renderScanDetail(){
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <div class="scan-cats" style="margin:0;"><button class="${scanViewMode==='charts'?'active':''}" onclick="setScanView('charts')">Charts</button><button class="${scanViewMode==='list'?'active':''}" onclick="setScanView('list')">List</button></div>
+          <button class="ghost small" style="margin:0;" onclick="loadScanCatalysts(this)" ${rows.length?'':'disabled'} title="Fetches the latest company news, NSE filings and sector news for the first 40 matches and tags each card with its top catalyst">Load catalysts</button>
           <button class="ghost small" style="margin:0;" onclick="copyScanTv(this)" ${rows.length?'':'disabled'} title="Copies NSE:SYMBOL,… for pasting into a TradingView watchlist">Copy TV</button>
           <button class="ghost small" style="margin:0;" onclick="exportScanCsv()" ${rows.length?'':'disabled'}>Export CSV</button>
         </div>
@@ -4065,9 +4150,9 @@ async function copyScanTv(btn){
 }
 function exportScanCsv(){
   const s = SCANS.find(x=>x.id===scanOpen);
-  const head = ['Symbol','Name','Industry','Mcap_Cr','Price','RS_vs_750','Avg_turnover_Cr','New_today','Why'];
+  const head = ['Symbol','Name','Industry','Mcap_Cr','Price','RS_vs_750','Avg_turnover_Cr','New_today','Why','Catalyst_type','Catalyst_headline','Catalyst_date'];
   const esc = v => { const t = v==null ? '' : String(v); return /[",\n]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
-  const csv = [head].concat(scanLastList.map(r=>[r.sym, r.name, r.industry, r.crore, r.close, r.rs, r.turnover==null?'':r.turnover.toFixed(1), r.isNew?'yes':'', r.detail])).map(r=>r.map(esc).join(',')).join('\n');
+  const csv = [head].concat(scanLastList.map(r=>[r.sym, r.name, r.industry, r.crore, r.close, r.rs, r.turnover==null?'':r.turnover.toFixed(1), r.isNew?'yes':'', r.detail, r.cat ? r.cat.type : '', r.cat ? r.cat.title : '', r.cat ? (r.cat.pubDate||'').slice(0,10) : ''])).map(r=>r.map(esc).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
   a.download = 'scan-' + s.id + '-' + new Date().toISOString().slice(0,10) + '.csv';
