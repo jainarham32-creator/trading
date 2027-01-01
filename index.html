@@ -3129,6 +3129,7 @@ const SCAN_CONFIG = {
   htf:       { highWindow: 126, withinSessions: 40, doubleRatio: 1.9, holdPct: 25, minFlagSessions: 10, maxFlagSessions: 30 },
   bullFlag:  { peakWindow: 30, poleSessions: 25, runPct: 15, minFlag: 3, maxFlag: 20, maxGiveBackFrac: 0.5, channelPct: 10, maxDriftPctPerSession: 0.1 },
   darvas:    { window: 60, minHold: 3 },
+  cup:       { cupMinSessions: 35, cupMaxSessions: 160, minDepthPct: 12, maxDepthPct: 35, rimTolPct: 5, bottomPosMin: 0.25, bottomPosMax: 0.75, lowerHalfFrac: 0.2, roundMin: 0.55, handleMin: 5, handleMax: 25, offLowPct: 0.5 },
   stage4:    { supportSessions: 63, lookback: 6, fallingOver: 10, nearHighPct: 15, nearHighWithin: 63 }
 };
 const SC = SCAN_CONFIG;
@@ -3388,6 +3389,43 @@ const SCANS = [
       if(c[n-1] > top.v) return null;
       return { detail: `Box ${fx(bottom)}–${fx(top.v)} (${fp((1-bottom/top.v)*100)} deep): top set ${n-1-top.i} sessions ago and held, bottom set ${n-1-lowI} sessions ago and held`, viz: { sma:[50], items:[{ k:'zone', a:top.i, b:n-1, lo:bottom, hi:top.v, label:'Darvas box', tone:'blue' }, { k:'mark', i:top.i, y:top.v, label:'Top', tone:'green' }, { k:'mark', i:lowI, y:bottom, label:'Bottom', tone:'red' }] } };
     } },
+  { id:'cupHandle', name:'Cup and Handle', cat:'Bases and Continuation', bias:'Bullish', min:200,
+    rule: () => `A rounded base ${SC.cup.minDepthPct} to ${SC.cup.maxDepthPct}% deep between two comparable rims, then a shallow handle that holds the upper half of the cup, with the close off the handle's low and the pivot not yet traded through.`,
+    how: () => `Right rim = the highest close of the last ${SC.cup.handleMax} sessions, ${SC.cup.handleMin}–${SC.cup.handleMax} sessions ago (the handle runs from there to today). Left rim = the highest close ${SC.cup.cupMinSessions}–${SC.cup.cupMaxSessions} sessions before the right rim, within ${SC.cup.rimTolPct}% of it, with no higher close inside the cup. Cup depth (left rim to the lowest close) ${SC.cup.minDepthPct}–${SC.cup.maxDepthPct}%; the low sits in the middle of the cup (${Math.round(SC.cup.bottomPosMin*100)}–${Math.round(SC.cup.bottomPosMax*100)}% of its width) and at least ${Math.round(SC.cup.lowerHalfFrac*100)}% of its sessions close in its lower half, and its roundness (the average session's depth as a fraction of the cup's depth: a V scores 0.5, a parabola 0.67) is at least ${SC.cup.roundMin} — a U, not a V or a spike. Handle low stays in the upper half of the cup; today's close is at least ${SC.cup.offLowPct}% above the handle low and still below the pivot (the right rim).`,
+    test(x){
+      const n = x.n, c = x.c, C = SC.cup;
+      const Rw = x.hiOf(n - 1 - C.handleMax, n - 1), R = Rw.i, pivot = Rw.v, hlen = n - 1 - R;
+      if(hlen < C.handleMin || hlen > C.handleMax) return null;
+      if(c[n-1] >= pivot) return null;                                        // the pivot has not been traded through
+      const regionStart = R - C.cupMaxSessions;
+      if(regionStart < 0) return null;
+      const Lw = x.hiOf(regionStart, R - C.cupMinSessions), L = Lw.i;
+      if(L <= regionStart) return null;                                       // the left rim must be a real high, not the edge of the window
+      const left = c[L];
+      if(Math.abs(pivot / left - 1) * 100 > C.rimTolPct) return null;        // comparable rims
+      const B = x.loOf(L, R).i, bottom = c[B];
+      if(x.hiOf(L + 1, R - 1).v > Math.max(left, pivot) * 1.03) return null; // no higher spike inside the cup
+      const depth = (1 - bottom / left) * 100;
+      if(depth < C.minDepthPct || depth > C.maxDepthPct) return null;
+      const width = R - L, bpos = (B - L) / width;
+      if(bpos < C.bottomPosMin || bpos > C.bottomPosMax) return null;         // the low is central
+      const mid = bottom + (left - bottom) / 2;
+      let below = 0; for(let i=L; i<=R; i++) if(c[i] <= mid) below++;
+      if(below / (width + 1) < C.lowerHalfFrac) return null;                  // rounded (time spent low), not a V
+      // roundness: average depth of the cup's sessions as a fraction of its depth (a V-shape averages 0.5, a parabola 0.67)
+      let sumD = 0; for(let i=L; i<=R; i++) sumD += (left - c[i]) / (left - bottom);
+      const round = sumD / (width + 1);
+      if(round < C.roundMin) return null;
+      const hl = x.loOf(R + 1, n - 1);
+      if(hl.v < mid) return null;                                             // handle holds the upper half of the cup
+      if(c[n-1] < hl.v * (1 + C.offLowPct / 100)) return null;                // close is off the handle low
+      return { detail: `Cup ${fp(depth)} deep (roundness ${round.toFixed(2)}) over ${width} sessions (rims ${fx(left)} / ${fx(pivot)}), handle ${hlen} sessions, ${fp((1-hl.v/pivot)*100)} deep; close ${fx(c[n-1])} is ${fp((1-c[n-1]/pivot)*100)} under the pivot ${fx(pivot)}`,
+        viz: { sma:[50,200], items:[
+          { k:'zone', a:L, b:R, lo:bottom, hi:left, label:'Cup ' + fp(depth), tone:'blue' },
+          { k:'mark', i:L, y:left, label:'Left rim', tone:'amber' }, { k:'mark', i:B, y:bottom, label:'Bottom', tone:'red' }, { k:'mark', i:R, y:pivot, label:'Right rim', tone:'amber' },
+          { k:'zone', a:R, b:n-1, lo:hl.v, hi:pivot, label:'Handle', tone:'green' },
+          { k:'hline', a:R, b:n-1, y:pivot, label:'Pivot ' + fx(pivot), dashed:true, tone:'green' }] } };
+    } },
   { id:'stage4', name:'Stage 4 Breakdown', cat:'Breakouts and Trend', bias:'Bearish', min:215,
     rule: () => `A stock that was near its 52-week high within three months loses its 150-day average, which has turned down, and within six weeks closes under three months of support. The break came in the last ${SC.stage4.lookback} sessions.`,
     how: () => `The highest close of the last ${SC.stage4.nearHighWithin} sessions was within ${SC.stage4.nearHighPct}% of the 52-week high; today's close is under the 150 DMA, which is lower than ${SC.stage4.fallingOver} sessions ago; within the last ${SC.stage4.lookback} sessions a close fell below the lowest close of the prior ${SC.stage4.supportSessions} sessions (three months).`,
@@ -3454,6 +3492,9 @@ function scanSchematic(id, bias){
     case 'darvas':
       b = box(40,58,92,82) + box(100,38,152,62) + box(160,18,218,42) + dot(160,18,238) +
           line([[20,92],[40,62],[55,80],[72,64],[92,78],[104,42],[120,60],[138,44],[152,58],[164,22],[182,40],[200,24],[218,38]], 2.2);
+      break;
+    case 'cupHandle':
+      b = `<path d="M40 28 Q120 128 200 28 Z" style="fill:${col}" fill-opacity="0.16"/>` + `<path d="M40 28 Q120 128 200 28" fill="none" style="stroke:${col}" stroke-width="2.4" stroke-linecap="round"/>` + dot(40,28,245) + line([[20,60],[40,28]]) + line([[200,28],[214,40],[228,36],[244,24]]) + pt(244,24);
       break;
     case 'stage4':
       b = line([[20,30],[240,72]], 2, ma) + dot(90,48,240) + line([[20,22],[80,30],[105,46],[135,40],[160,54],[190,68],[232,88]]) + pt(168,58);
