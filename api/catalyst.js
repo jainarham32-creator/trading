@@ -27,7 +27,7 @@ const TYPES = [
   ['Approval / Regulatory', /\b(usfda|fda|approvals?|approves?|approved|sebi|rbi|nclt|cci|licen[cs]e|clearance|patent|gets nod)\b/i],
   ['Corporate action', /\b(dividend|bonus|stock split|split|buyback|rights issue|qip|ipo|fund ?rais\w*|raises|preferential|ncds?|warrants?)\b/i],
   ['Management', /\b(ceo|cfo|chairman|resigns?|resignation|appoints?|appointed|director|board meeting)\b/i],
-  ['Brokerage view', /\b(target price|brokerage|upgrade[sd]?|downgrade[sd]?|initiates? coverage|buy rating|sell rating|overweight|underweight|rating|stocks? to (?:buy|watch))\b/i],
+  ['Brokerage view', /\b(target price|brokerage|upgrade[sd]?|downgrade[sd]?|initiates? coverage|buy rating|sell rating|rated (?:buy|sell|hold)|overweight|underweight|crisil|icra|care ratings|credit rating|stocks? to (?:buy|watch)|top stock picks?)\b/i],
   ['Risk', /\b(probe|fraud|penalty|fine[sd]?|default|raid|fire|ban|show[- ]cause|notice|insolvency|cancel\w*)\b/i],
 ];
 const POS = /\b(surge[sd]?|jump[sd]?|soar[sd]?|rall(?:y|ies|ied)|gain[sd]?|rise[sn]?|record|bags?|wins?|won|order|deal|approval|approved|upgrade[sd]?|outperform\w*|beat[s]?|growth|expan\w+|strong|boost\w*|hits? (?:new )?high|buy)\b/i;
@@ -77,7 +77,7 @@ function normName(s) {
 }
 // A headline is about the company only if it names it (spaces ignored, so "PathLabs" matches "Path Labs"),
 // and price-aggregator listing pages ("… Share Price Today | Upstox") are not news.
-const AGGREGATOR = /\b(share price|stock price|live price|price today|price chart|charts?\b.*\b(nse|bse)|list of nse announcements)\b/i;
+const AGGREGATOR = /\b(share price|stock price|live price|price today|price chart|market cap\b.{0,6}(nse|bse)|charts?\b.*\b(nse|bse)|list of nse announcements)\b/i;
 function isAbout(title, company, sym) {
   const t = normName(title).replace(/ /g, '');
   const toks = normName(company).split(' ').filter((w) => w.length > 2);
@@ -116,10 +116,15 @@ module.exports = async (req, res) => {
     fetchText(GN(`"${company}" when:${COMPANY_DAYS}d`)).catch((e) => { errors.company = e.message; return null; }),
     fetchText('https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml', 2).catch((e) => { errors.exchange = e.message; return null; }),
   ]);
+  let companyRaw = newsRes ? parseRss(newsRes) : [];
+  const relevant = (arr) => arr.filter((i) => i.time && i.time >= now - COMPANY_DAYS * 864e5 && i.time <= now + 36e5 && !AGGREGATOR.test(i.title) && isAbout(i.title, company, sym));
+  if (newsRes && relevant(companyRaw).length === 0) {
+    const alt = await fetchText(GN(`${company} when:${COMPANY_DAYS}d`)).catch((e) => { errors.company = e.message; return null; });
+    if (alt) companyRaw = parseRss(alt);
+  }
   const secRes = industry ? await fetchText(GN(`"${industry}" sector India (stocks OR earnings OR demand OR policy OR outlook) when:${SECTOR_DAYS}d`)).catch((e) => { errors.sector = e.message; return null; }) : null;
 
-  const cutoff = now - COMPANY_DAYS * 864e5;
-  const companyItems = newsRes ? dedupe(parseRss(newsRes).filter((i) => i.time && i.time >= cutoff && i.time <= now + 36e5 && !AGGREGATOR.test(i.title) && isAbout(i.title, company, sym))).slice(0, MAX_COMPANY).map(shape) : [];
+  const companyItems = newsRes ? dedupe(relevant(companyRaw)).slice(0, MAX_COMPANY).map(shape) : [];
 
   // exchange announcements: match by normalised company name (the feed has no ticker)
   const want = normName(name || sym);
