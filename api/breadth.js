@@ -26,10 +26,12 @@ function parseClosesAndVolumes(text) {
   const volI = header.indexOf('TTL_TRD_QNTY');
   const prevCloseI = header.indexOf('PREV_CLOSE');
   const dateI = header.indexOf('DATE1');
+  const openI = header.indexOf('OPEN_PRICE'), highI = header.indexOf('HIGH_PRICE'), lowI = header.indexOf('LOW_PRICE');
   if (symI === -1 || seriesI === -1 || closeI === -1 || volI === -1) return null;
   const closes = {};
   const volumes = {};
   const prevCloses = {};
+  const opens = {}, highs = {}, lows = {};   // added for the Technical Scans candle charts / swing-based scans
   let fileDate = null;
   for (let i = 1; i < lines.length; i++) {
     const cells = lines[i].split(',');
@@ -42,12 +44,15 @@ function parseClosesAndVolumes(text) {
     const vol = parseFloat(cells[volI].trim());
     if (!isNaN(price)) closes[sym] = price;
     if (!isNaN(vol)) volumes[sym] = vol;
+    if (openI !== -1) { const o = parseFloat(cells[openI].trim()); if (!isNaN(o)) opens[sym] = o; }
+    if (highI !== -1) { const hh = parseFloat(cells[highI].trim()); if (!isNaN(hh)) highs[sym] = hh; }
+    if (lowI !== -1) { const ll = parseFloat(cells[lowI].trim()); if (!isNaN(ll)) lows[sym] = ll; }
     if (prevCloseI !== -1) {
       const prev = parseFloat(cells[prevCloseI].trim());
       if (!isNaN(prev)) prevCloses[sym] = prev;
     }
   }
-  return { closes, volumes, prevCloses, fileDate: isoFromNseDate(fileDate) };
+  return { closes, volumes, prevCloses, opens, highs, lows, fileDate: isoFromNseDate(fileDate) };
 }
 // '19-Oct-2026' -> '2026-10-19' (null if it can't be read)
 function isoFromNseDate(s) {
@@ -85,7 +90,7 @@ module.exports = async (req, res) => {
       res.status(200).json({ date: wantIso, closes: null, volumes: null, prevCloses: null, error: `market closed on ${wantIso} (NSE served the ${parsed.fileDate} file)` });
       return;
     }
-    res.status(200).json({ date: wantIso, closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses, error: null });
+    res.status(200).json({ date: wantIso, closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses, opens: parsed.opens, highs: parsed.highs, lows: parsed.lows, error: null });
   } catch (e) {
     res.status(200).json({ date: date.toISOString().slice(0, 10), closes: null, volumes: null, error: e.message || String(e) });
   }
