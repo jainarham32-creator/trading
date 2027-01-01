@@ -3129,6 +3129,7 @@ const SCAN_CONFIG = {
   htf:       { highWindow: 126, withinSessions: 40, doubleRatio: 1.9, holdPct: 25, minFlagSessions: 10, maxFlagSessions: 30 },
   bullFlag:  { peakWindow: 30, poleSessions: 25, runPct: 15, minFlag: 3, maxFlag: 20, maxGiveBackFrac: 0.5, channelPct: 10, maxDriftPctPerSession: 0.1 },
   darvas:    { window: 60, minHold: 3 },
+  asc:       { windows: [30, 45, 60, 80, 100, 120], k: 3, tolPct: 1.5, minTouches: 5, minRisePct: 3, stepRisePct: 0.5, squeezeMax: 0.75 },
   cup:       { cupMinSessions: 35, cupMaxSessions: 160, minDepthPct: 12, maxDepthPct: 35, rimTolPct: 5, bottomPosMin: 0.25, bottomPosMax: 0.75, lowerHalfFrac: 0.2, roundMin: 0.55, handleMin: 5, handleMax: 25, offLowPct: 0.5 },
   stage4:    { supportSessions: 63, lookback: 6, fallingOver: 10, nearHighPct: 15, nearHighWithin: 63 }
 };
@@ -3147,6 +3148,9 @@ function scanCtx(e, ps, n){
   return {
     c, v: e.v, n,
     sma: (k, i) => (i+1-k < 0 || i >= n) ? null : (ps[i+1] - ps[i+1-k]) / k,
+    hasOhlc: Array.isArray(e.h) && Array.isArray(e.l) && e.h.length === c.length && e.l.length === c.length,
+    H: i => (Array.isArray(e.h) && e.h.length === c.length) ? c[i] * (1 + e.h[i] / 1e4) : c[i],
+    Lw: i => (Array.isArray(e.l) && e.l.length === c.length) ? c[i] * (1 + e.l[i] / 1e4) : c[i],
     hiOf: (a, b) => { let m = -Infinity, mi = -1; for(let i=Math.max(0,a); i<=b; i++) if(c[i] >= m){ m = c[i]; mi = i; } return { v:m, i:mi }; },   // ties → most recent
     loOf: (a, b) => { let m = Infinity, mi = -1; for(let i=Math.max(0,a); i<=b; i++) if(c[i] <= m){ m = c[i]; mi = i; } return { v:m, i:mi }; }
   };
@@ -3197,6 +3201,20 @@ function vcpAnalyze(x){
   }
   items.push({ k:'hline', a:Hi[K-1], b:n-1, y:Hs[K-1], label:'Pivot ' + fx(Hs[K-1]), dashed:true, tone:'green' });
   return { depths, K, rise, lastHigh: Hs[K-1], viz: { sma:[50,200], items } };
+}
+
+// Swing pivots on the stored HIGHS (swing highs) and LOWS (swing lows): a bar whose high (low) is the highest (lowest)
+// of the k bars either side. The latest k bars cannot be confirmed pivots yet.
+function swingPivots(x, start, end, k){
+  const hs = [], ls = [];
+  for(let i=start+k; i<=end-k; i++){
+    const hi = x.H(i), lo = x.Lw(i);
+    let isH = true, isL = true;
+    for(let j=i-k; j<=i+k; j++){ if(j === i) continue; if(x.H(j) > hi) isH = false; if(x.Lw(j) < lo) isL = false; }
+    if(isH && (!hs.length || i - hs[hs.length-1] >= k)) hs.push(i);
+    if(isL && (!ls.length || i - ls[ls.length-1] >= k)) ls.push(i);
+  }
+  return { hs, ls };
 }
 
 // ----- the scans -----
@@ -3426,6 +3444,49 @@ const SCANS = [
           { k:'zone', a:R, b:n-1, lo:hl.v, hi:pivot, label:'Handle', tone:'green' },
           { k:'hline', a:R, b:n-1, y:pivot, label:'Pivot ' + fx(pivot), dashed:true, tone:'green' }] } };
     } },
+  { id:'ascTriangle', name:'Ascending Triangle', cat:'Bases and Continuation', bias:'Bullish', min:150,
+    rule: () => 'Rising swing lows squeeze price against a level ceiling, with five or more touches and the latest close still inside.',
+    how: () => `Uses the stored highs and lows (charts switch to candles so the touches are visible). Over windows of ${SC.asc.windows.join('/')} sessions: swing highs/lows are bars that are the highest/lowest of ${SC.asc.k} bars either side. Ceiling = the highest swing high, touched by at least 2 swing highs within ${SC.asc.tolPct}% of it, and no high in the window above it by more than ${SC.asc.tolPct}%. Floor = at least 2 swing lows, each higher than the one before (≥${SC.asc.stepRisePct}%), rising ≥${SC.asc.minRisePct}% in total, on a trend line the lows touch within ${SC.asc.tolPct}%. Total touches on both lines ≥ ${SC.asc.minTouches}; the gap between ceiling and floor has narrowed to ≤ ${Math.round(SC.asc.squeezeMax*100)}% of its start; today's close is below the ceiling and above the rising floor. The window with the most touches (then the longest) is reported.`,
+    test(x){
+      const T = SC.asc, n = x.n, c = x.c;
+      if(!x.hasOhlc) return null;
+      let best = null;
+      for(const W of T.windows){
+        if(n < W + T.k + 5) continue;
+        const start = n - W, { hs, ls } = swingPivots(x, start, n-1, T.k);
+        if(hs.length < 2 || ls.length < 2) continue;
+        const ceil = Math.max.apply(null, hs.map(i=>x.H(i)));
+        const ceilTouch = hs.filter(i=>x.H(i) >= ceil*(1 - T.tolPct/100));
+        if(ceilTouch.length < 2) continue;
+        let mx = -Infinity; for(let i=start; i<n; i++) mx = Math.max(mx, x.H(i));
+        if(mx > ceil*(1 + T.tolPct/100)) continue;                                   // nothing has broken through the ceiling
+        const first = ceilTouch[0];
+        const kept = [];
+        ls.filter(i=>i >= first - T.k*2).forEach(i=>{ if(!kept.length || x.Lw(i) > x.Lw(kept[kept.length-1])*(1 + T.stepRisePct/100)) kept.push(i); });
+        if(kept.length < 2) continue;
+        const a = kept[0], b = kept[kept.length-1];
+        if(x.Lw(b) / x.Lw(a) - 1 < T.minRisePct/100) continue;                       // the lows must actually rise
+        const line = i => x.Lw(a) + (x.Lw(b) - x.Lw(a)) * (i - a) / (b - a);
+        const lowTouch = kept.filter(i=>Math.abs(x.Lw(i) / line(i) - 1) <= T.tolPct/100);
+        if(lowTouch.length < 2) continue;
+        const touches = ceilTouch.length + lowTouch.length;
+        if(touches < T.minTouches) continue;
+        const floorNow = line(n-1), last = c[n-1];
+        if(last > ceil || last < floorNow) continue;                                 // latest close still inside the triangle
+        const gap0 = ceil - line(first), gapNow = ceil - floorNow;
+        if(!(gap0 > 0) || gapNow > gap0*T.squeezeMax) continue;                      // it has narrowed
+        if(!best || touches > best.touches || (touches === best.touches && W > best.W)) best = { W, touches, ceil, ceilTouch, lowTouch, a, floorNow, line, first, last, gapNow, gap0 };
+      }
+      if(!best) return null;
+      const items = [
+        { k:'hline', a:best.first, b:n-1, y:best.ceil, label:'Ceiling ' + fx(best.ceil), dashed:true, tone:'red' },
+        { k:'seg', a:best.a, ya:x.Lw(best.a), b:n-1, yb:best.floorNow, label:'Rising lows', tone:'green' }
+      ];
+      best.ceilTouch.forEach(i=>items.push({ k:'mark', i, y:x.H(i), label:'', tone:'red' }));
+      best.lowTouch.forEach(i=>items.push({ k:'mark', i, y:x.Lw(i), label:'', tone:'green' }));
+      return { detail: `${best.touches} touches (${best.ceilTouch.length} on a ${fx(best.ceil)} ceiling, ${best.lowTouch.length} on rising lows) over ${best.W} sessions; range has narrowed to ${Math.round(best.gapNow/best.gap0*100)}% of its start; close ${fx(best.last)} is inside, ${fp((1-best.last/best.ceil)*100)} under the ceiling`,
+        viz: { sma:[50], preferCandles:true, items } };
+    } },
   { id:'stage4', name:'Stage 4 Breakdown', cat:'Breakouts and Trend', bias:'Bearish', min:215,
     rule: () => `A stock that was near its 52-week high within three months loses its 150-day average, which has turned down, and within six weeks closes under three months of support. The break came in the last ${SC.stage4.lookback} sessions.`,
     how: () => `The highest close of the last ${SC.stage4.nearHighWithin} sessions was within ${SC.stage4.nearHighPct}% of the 52-week high; today's close is under the 150 DMA, which is lower than ${SC.stage4.fallingOver} sessions ago; within the last ${SC.stage4.lookback} sessions a close fell below the lowest close of the prior ${SC.stage4.supportSessions} sessions (three months).`,
@@ -3492,6 +3553,9 @@ function scanSchematic(id, bias){
     case 'darvas':
       b = box(40,58,92,82) + box(100,38,152,62) + box(160,18,218,42) + dot(160,18,238) +
           line([[20,92],[40,62],[55,80],[72,64],[92,78],[104,42],[120,60],[138,44],[152,58],[164,22],[182,40],[200,24],[218,38]], 2.2);
+      break;
+    case 'ascTriangle':
+      b = `<path d="M20 30 L240 30 L240 40 L20 90 Z" style="fill:${col}" fill-opacity="0.14"/>` + dot(20,30,245) + line([[20,88],[48,30],[72,66],[100,30],[124,54],[152,30],[176,44],[205,30],[232,37]]) + `<path d="M20 90 L240 40" fill="none" style="stroke:${col}" stroke-width="1.3" stroke-dasharray="3 3"/>` + pt(232,37);
       break;
     case 'cupHandle':
       b = `<path d="M40 28 Q120 128 200 28 Z" style="fill:${col}" fill-opacity="0.16"/>` + `<path d="M40 28 Q120 128 200 28" fill="none" style="stroke:${col}" stroke-width="2.4" stroke-linecap="round"/>` + dot(40,28,245) + line([[20,60],[40,28]]) + line([[200,28],[214,40],[228,36],[244,24]]) + pt(244,24);
@@ -3763,7 +3827,7 @@ function scanChartSvg(sym, e, viz, opt){
   const W = opt.w, H = opt.h, mini = !!opt.mini;
   // OHLC is stored as basis-point offsets from each day's close (so split rescales of the closes never break it)
   const hasOhlc = Array.isArray(e.o) && Array.isArray(e.h) && Array.isArray(e.l) && e.o.length === n && e.h.length === n && e.l.length === n;
-  const candles = hasOhlc && opt.style !== 'line';
+  const candles = hasOhlc && (opt.style !== 'line' || !!(viz && viz.preferCandles));   // wick-based patterns (triangles) always draw candles so the touches are visible
   const O = i => c[i] * (1 + e.o[i] / 1e4), HI = i => c[i] * (1 + e.h[i] / 1e4), LO = i => c[i] * (1 + e.l[i] / 1e4);
   const padL = 6, padR = mini ? 6 : 58, padT = mini ? 6 : 12, padB = mini ? 6 : 22;
   const volH = opt.vol ? Math.round(H*(mini ? 0.22 : 0.24)) : 0;
@@ -3992,12 +4056,14 @@ function renderScanChartModal(){
   } else {
     chart = scanChartSvg(r.sym, e, r.viz, { w: 1000, h: 520, bars: scanChartBars, vol: true, style: scanChartStyle });
     const canCandle = Array.isArray(e.o) && e.o.length === e.c.length;
+    const forced = canCandle && !!(r.viz && r.viz.preferCandles);                 // wick-based patterns (triangles) are always drawn as candles
+    const showCandles = canCandle && (scanChartStyle === 'candle' || forced);
     const smaLegend = ((r.viz && r.viz.sma) || []).map(k=>`<span class="lg"><i style="background:${SMA_COLOR[k]||'var(--text-dim)'}"></i>${k} DMA</span>`).join('');
     body = `<div class="scan-chart-ctl"><span>Range:</span>${bar('Pattern', null)}${bar('3M', 63)}${bar('6M', 126)}${bar('1Y', 252)}
-        ${canCandle ? `<span style="margin-left:12px;">Style:</span><button class="${scanChartStyle==='candle'?'active':''}" onclick="setScanChartStyle('candle')">Candles</button><button class="${scanChartStyle==='line'?'active':''}" onclick="setScanChartStyle('line')">Line</button>` : ''}
-        ${(canCandle && scanChartStyle==='candle') ? '' : '<span class="lg"><i style="background:var(--text)"></i>Close</span>'}${smaLegend}</div>
+        ${canCandle ? `<span style="margin-left:12px;">Style:</span><button class="${showCandles?'active':''}" onclick="setScanChartStyle('candle')">Candles</button><button class="${showCandles?'':'active'}" ${forced?'disabled title="This pattern is measured on highs and lows, so it is always drawn as candles"':''} onclick="setScanChartStyle('line')">Line</button>` : ''}
+        ${showCandles ? '' : '<span class="lg"><i style="background:var(--text)"></i>Close</span>'}${smaLegend}</div>
       <div id="scan-chart-host">${chart.svg}</div>
-      <div class="save-note">${scanChartStyle==='candle' ? 'Candles are drawn from NSE\'s daily open/high/low/close (adjusted for splits/bonuses/dividends). ' : 'Line = closing prices (adjusted for splits/bonuses/dividends), the series the scan was run on. '}Pattern boxes and levels sit on closes. For full candlesticks open the <b>Candles · TradingView</b> tab. Hover for values · ← → to step through matches.</div>`;
+      <div class="save-note">${showCandles ? (forced ? 'This pattern is measured on the stored highs and lows, so it is drawn as candles (open/high/low/close, adjusted for splits/bonuses/dividends). ' : 'Candles are drawn from NSE\'s daily open/high/low/close (adjusted for splits/bonuses/dividends). ') : 'Line = closing prices (adjusted for splits/bonuses/dividends), the series the scan was run on. '}Pattern boxes and levels sit on closes. For full candlesticks open the <b>Candles · TradingView</b> tab. Hover for values · ← → to step through matches.</div>`;
   }
   m.innerHTML = `<div class="scan-modal-panel">
     <div class="scan-modal-top">
