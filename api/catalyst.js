@@ -55,10 +55,16 @@ function parseRss(xml) {
   }
   return out;
 }
-async function fetchText(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.text();
+// Google News rate-limits shared server IPs (HTTP 429) when several queries arrive close together — retry with backoff.
+async function fetchText(url, tries) {
+  const max = tries || 3;
+  for (let a = 0; a < max; a++) {
+    const r = await fetch(url, { headers: { 'User-Agent': UA } });
+    if (r.ok) return r.text();
+    if (r.status !== 429 && r.status < 500) throw new Error('HTTP ' + r.status);
+    if (a === max - 1) throw new Error('HTTP ' + r.status);
+    await new Promise((ok) => setTimeout(ok, 700 * (a + 1) + Math.random() * 400));
+  }
 }
 const GN = (q) => 'https://news.google.com/rss/search?q=' + encodeURIComponent(q) + '&hl=en-IN&gl=IN&ceid=IN:en';
 
@@ -68,6 +74,16 @@ function cleanName(name, sym) {
 }
 function normName(s) {
   return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(limited|ltd|the)\b/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+// A headline is about the company only if it names it (spaces ignored, so "PathLabs" matches "Path Labs"),
+// and price-aggregator listing pages ("… Share Price Today | Upstox") are not news.
+const AGGREGATOR = /\b(share price|stock price|live price|price today|price chart|charts?\b.*\b(nse|bse)|list of nse announcements)\b/i;
+function isAbout(title, company, sym) {
+  const t = normName(title).replace(/ /g, '');
+  const toks = normName(company).split(' ').filter((w) => w.length > 2);
+  const core = (toks.length > 1 ? toks.slice(0, 2).join('') : toks[0] || '').replace(/ /g, '');
+  if (core && t.includes(core)) return true;
+  return new RegExp('(^|[^A-Za-z0-9])' + sym.replace(/[^A-Za-z0-9]/g, '') + '([^A-Za-z0-9]|$)').test(title) && sym.length >= 4;
 }
 // de-duplicate near-identical headlines (first 6 significant words), newest first
 function dedupe(items) {
@@ -96,14 +112,14 @@ module.exports = async (req, res) => {
   const now = Date.now();
   const errors = {};
 
-  const [newsRes, nseRes, secRes] = await Promise.all([
-    fetchText(GN(`"${company}" (shares OR stock OR results OR order OR deal OR acquisition OR approval OR profit) when:${COMPANY_DAYS}d`)).catch((e) => { errors.company = e.message; return null; }),
-    fetchText('https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml').catch((e) => { errors.exchange = e.message; return null; }),
-    industry ? fetchText(GN(`"${industry}" sector India (stocks OR earnings OR demand OR policy OR outlook) when:${SECTOR_DAYS}d`)).catch((e) => { errors.sector = e.message; return null; }) : Promise.resolve(null),
+  const [newsRes, nseRes] = await Promise.all([
+    fetchText(GN(`"${company}" when:${COMPANY_DAYS}d`)).catch((e) => { errors.company = e.message; return null; }),
+    fetchText('https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml', 2).catch((e) => { errors.exchange = e.message; return null; }),
   ]);
+  const secRes = industry ? await fetchText(GN(`"${industry}" sector India (stocks OR earnings OR demand OR policy OR outlook) when:${SECTOR_DAYS}d`)).catch((e) => { errors.sector = e.message; return null; }) : null;
 
   const cutoff = now - COMPANY_DAYS * 864e5;
-  const companyItems = newsRes ? dedupe(parseRss(newsRes).filter((i) => i.time && i.time >= cutoff && i.time <= now + 36e5)).slice(0, MAX_COMPANY).map(shape) : [];
+  const companyItems = newsRes ? dedupe(parseRss(newsRes).filter((i) => i.time && i.time >= cutoff && i.time <= now + 36e5 && !AGGREGATOR.test(i.title) && isAbout(i.title, company, sym))).slice(0, MAX_COMPANY).map(shape) : [];
 
   // exchange announcements: match by normalised company name (the feed has no ticker)
   const want = normName(name || sym);
