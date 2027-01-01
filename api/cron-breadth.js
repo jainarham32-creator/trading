@@ -145,6 +145,30 @@ function isoFromNseDate(s) {
   const mon = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[2].toLowerCase());
   return mon === -1 ? null : `${m[3]}-${String(mon + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
 }
+// Index closes for the Technical Scans' Relative Strength scans: Nifty 50, Nifty 500 and Nifty MidSmallcap 400 from NSE's
+// all-indices daily file. Returned only when the file's own "Index Date" is the requested day (a holiday serves nothing / an old file).
+const IDX_NAMES = { 'nifty 50': 'N50', 'nifty 500': 'N500', 'nifty midsmallcap 400': 'MS400' };
+async function fetchIndexCloses(date, wantIso) {
+  try {
+    const r = await fetch(`https://archives.nseindia.com/content/indices/ind_close_all_${ddmmyyyy(date)}.csv`, { headers: NSE_HEADERS });
+    if (!r.ok) return null;
+    const lines = (await r.text()).trim().split('\n');
+    const h = lines[0].split(',').map((x) => x.trim().toLowerCase());
+    const nameI = h.indexOf('index name'), dateI = h.indexOf('index date'), closeI = h.indexOf('closing index value');
+    if (nameI === -1 || dateI === -1 || closeI === -1) return null;
+    const out = {};
+    for (let i = 1; i < lines.length; i++) {
+      const c = lines[i].split(',');
+      const key = IDX_NAMES[(c[nameI] || '').trim().toLowerCase()];
+      if (!key) continue;
+      const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec((c[dateI] || '').trim());
+      if (!m || `${m[3]}-${m[2]}-${m[1]}` !== wantIso) return null;
+      const v = parseFloat(c[closeI]);
+      if (!isNaN(v)) out[key] = v;
+    }
+    return Object.keys(out).length ? out : null;
+  } catch (e) { return null; }
+}
 async function fetchBhavcopy(date) {
   const url = `https://archives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy(date)}.csv`;
   try {
@@ -154,7 +178,9 @@ async function fetchBhavcopy(date) {
     if (!parsed || !Object.keys(parsed.closes).length) return { error: 'unexpected response shape' };
     // Holiday guard: NSE serves the previous trading day's file under a holiday's name — never save it as a new day.
     if (parsed.fileDate && parsed.fileDate !== date.toISOString().slice(0, 10)) return { error: `market closed (NSE served the ${parsed.fileDate} file)` };
-    return { date: date.toISOString().slice(0, 10), closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses, opens: parsed.opens, highs: parsed.highs, lows: parsed.lows };
+    const wantIso = date.toISOString().slice(0, 10);
+    const indices = await fetchIndexCloses(date, wantIso);
+    return { date: wantIso, closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses, opens: parsed.opens, highs: parsed.highs, lows: parsed.lows, indices };
   } catch (e) {
     return { error: e.message || String(e) };
   }
@@ -278,8 +304,17 @@ function applyPriceDay(ph, resp) {
     if (e.v.length > PH_VOL) e.v.shift();
     if (hasOhlc) { if (e.o.length > PH_DAYS) e.o.shift(); if (e.h.length > PH_DAYS) e.h.shift(); if (e.l.length > PH_DAYS) e.l.shift(); }
   });
+  // index series (Nifty 50 / 500 / MidSmallcap 400) aligned with ph.dates; a day with no index file carries the last value forward
+  if (ph.idx) {
+    Object.keys(ph.idx).forEach((k) => {
+      const a = ph.idx[k], v = resp.indices && resp.indices[k];
+      a.push(v != null ? v : a[a.length - 1]);
+      if (a.length > PH_DAYS + 1) a.shift();
+    });
+  }
   ph.dates.push(resp.date);
   if (ph.dates.length > PH_DAYS) ph.dates.shift();
+  if (ph.idx) Object.keys(ph.idx).forEach((k) => { while (ph.idx[k].length > ph.dates.length) ph.idx[k].shift(); });
   ph.lastDate = resp.date;
   return true;
 }

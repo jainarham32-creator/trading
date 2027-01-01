@@ -3142,6 +3142,10 @@ const SCAN_CONFIG = {
   darvas:    { window: 60, minHold: 3 },
   asc:       { windows: [30, 45, 60, 80, 100, 120], k: 3, tolPct: 1.5, minTouches: 5, minRisePct: 3, stepRisePct: 0.5, squeezeMax: 0.75 },
   cup:       { cupMinSessions: 35, cupMaxSessions: 160, minDepthPct: 12, maxDepthPct: 35, rimTolPct: 5, bottomPosMin: 0.25, bottomPosMax: 0.75, lowerHalfFrac: 0.2, roundMin: 0.55, handleMin: 5, handleMax: 25, offLowPct: 0.5 },
+  desc:      { windows: [30, 45, 60, 80, 100, 120], k: 3, tolPct: 1.5, minTouches: 5, minFallPct: 3, stepFallPct: 0.5, squeezeMax: 0.75 },
+  sym:       { windows: [30, 45, 60, 80, 100, 120], k: 3, tolPct: 1.5, minTouches: 5, minMovePct: 3, stepPct: 0.5, squeezeMax: 0.75 },
+  bob:       { baseSizes: [65, 55, 45, 35, 25], maxDepthPct: 12, nearHighPct: 7, firstBaseSessions: 25, firstMaxDepthPct: 15, maxGapSessions: 45, minAdvancePct: 5, maxAdvancePct: 20, minClearPct: 1 },
+  rel:       { m3: { sessions: 63, pts: 20, label: '3 Months' }, y1: { sessions: 250, pts: 60, label: '1 Year' } },
   stage4:    { supportSessions: 63, lookback: 6, fallingOver: 10, nearHighPct: 15, nearHighWithin: 63 }
 };
 const SC = SCAN_CONFIG;
@@ -3227,6 +3231,18 @@ function swingPivots(x, start, end, k){
   }
   return { hs, ls };
 }
+
+// Shared by the Descending and Symmetrical Triangle scans.
+// keepChain: from swing points in time order, keep those that step each time by at least stepPct in direction dir (+1 rising / -1 falling).
+function keepChain(idxs, val, dir, stepPct){
+  const kept = [];
+  idxs.forEach(i=>{
+    if(!kept.length) kept.push(i);
+    else { const p = val(kept[kept.length-1]); if(dir > 0 ? val(i) > p*(1 + stepPct/100) : val(i) < p*(1 - stepPct/100)) kept.push(i); }
+  });
+  return kept;
+}
+const lineThrough = (a, ya, b, yb) => i => ya + (yb - ya) * (i - a) / (b - a);
 
 // ----- the scans -----
 // Definitions follow StockScans' published wording for each pattern. min = fewest stored closes needed.
@@ -3498,6 +3514,113 @@ const SCANS = [
       return { detail: `${best.touches} touches (${best.ceilTouch.length} on a ${fx(best.ceil)} ceiling, ${best.lowTouch.length} on rising lows) over ${best.W} sessions; range has narrowed to ${Math.round(best.gapNow/best.gap0*100)}% of its start; close ${fx(best.last)} is inside, ${fp((1-best.last/best.ceil)*100)} under the ceiling`,
         viz: { sma:[50], preferCandles:true, items } };
     } },
+  { id:'descTriangle', name:'Descending Triangle', cat:'Bases and Continuation', bias:'Bearish', min:150,
+    rule: () => 'Falling swing highs press price down onto a level floor, with five or more touches and the latest close still inside.',
+    how: () => `Uses the stored highs and lows (charts switch to candles so the touches are visible). Over windows of ${SC.desc.windows.join('/')} sessions: swing highs/lows are bars that are the highest/lowest of ${SC.desc.k} bars either side. Floor = the lowest swing low, touched by at least 2 swing lows within ${SC.desc.tolPct}% of it, and no low in the window under it by more than ${SC.desc.tolPct}%. Ceiling = at least 2 swing highs, each lower than the one before (≥${SC.desc.stepFallPct}%), falling ≥${SC.desc.minFallPct}% in total, on a trend line the highs touch within ${SC.desc.tolPct}%. Total touches on both lines ≥ ${SC.desc.minTouches}; the gap between ceiling and floor has narrowed to ≤ ${Math.round(SC.desc.squeezeMax*100)}% of its start; today's close is above the floor and under the falling ceiling. The window with the most touches (then the longest) is reported. Bearish by convention (a break of the floor is the signal) — it is a setup, not a break.`,
+    test(x){
+      const T = SC.desc, n = x.n, c = x.c;
+      if(!x.hasOhlc) return null;
+      let best = null;
+      for(const W of T.windows){
+        if(n < W + T.k + 5) continue;
+        const start = n - W, { hs, ls } = swingPivots(x, start, n-1, T.k);
+        if(hs.length < 2 || ls.length < 2) continue;
+        const floor = Math.min.apply(null, ls.map(i=>x.Lw(i)));
+        const floorTouch = ls.filter(i=>x.Lw(i) <= floor*(1 + T.tolPct/100));
+        if(floorTouch.length < 2) continue;
+        let mn = Infinity; for(let i=start; i<n; i++) mn = Math.min(mn, x.Lw(i));
+        if(mn < floor*(1 - T.tolPct/100)) continue;                                  // nothing has broken under the floor
+        const first = floorTouch[0];
+        const kept = keepChain(hs.filter(i=>i >= first - T.k*2), i=>x.H(i), -1, T.stepFallPct);
+        if(kept.length < 2) continue;
+        const a = kept[0], b = kept[kept.length-1];
+        if(1 - x.H(b) / x.H(a) < T.minFallPct/100) continue;                         // the highs must actually fall
+        const line = lineThrough(a, x.H(a), b, x.H(b));
+        const hiTouch = kept.filter(i=>Math.abs(x.H(i) / line(i) - 1) <= T.tolPct/100);
+        if(hiTouch.length < 2) continue;
+        const touches = floorTouch.length + hiTouch.length;
+        if(touches < T.minTouches) continue;
+        const ceilNow = line(n-1), last = c[n-1];
+        if(last < floor || last > ceilNow) continue;                                 // latest close still inside the triangle
+        const st = Math.min(first, a), gap0 = line(st) - floor, gapNow = ceilNow - floor;
+        if(!(gap0 > 0) || !(gapNow > 0) || gapNow > gap0*T.squeezeMax) continue;     // it has narrowed
+        if(!best || touches > best.touches || (touches === best.touches && W > best.W)) best = { W, touches, floor, floorTouch, hiTouch, a, ceilNow, first, last, gapNow, gap0 };
+      }
+      if(!best) return null;
+      const items = [
+        { k:'hline', a:best.first, b:n-1, y:best.floor, label:'Floor ' + fx(best.floor), dashed:true, tone:'green' },
+        { k:'seg', a:best.a, ya:x.H(best.a), b:n-1, yb:best.ceilNow, label:'Falling highs', tone:'red' }
+      ];
+      best.floorTouch.forEach(i=>items.push({ k:'mark', i, y:x.Lw(i), label:'', tone:'green' }));
+      best.hiTouch.forEach(i=>items.push({ k:'mark', i, y:x.H(i), label:'', tone:'red' }));
+      return { detail: `${best.touches} touches (${best.floorTouch.length} on a ${fx(best.floor)} floor, ${best.hiTouch.length} on falling highs) over ${best.W} sessions; range has narrowed to ${Math.round(best.gapNow/best.gap0*100)}% of its start; close ${fx(best.last)} is inside, ${fp((best.last/best.floor-1)*100)} above the floor`,
+        viz: { sma:[50], preferCandles:true, items } };
+    } },
+  { id:'symTriangle', name:'Symmetrical Triangle', cat:'Bases and Continuation', bias:'Neutral', min:150,
+    rule: () => 'Lower highs and higher lows squeeze price into a narrowing point, with five or more touches and the latest close still inside. Direction is decided by the break.',
+    how: () => `Uses the stored highs and lows (charts switch to candles). Over windows of ${SC.sym.windows.join('/')} sessions: swing highs/lows are bars that are the highest/lowest of ${SC.sym.k} bars either side. Upper line = at least 2 swing highs, each lower than the one before (≥${SC.sym.stepPct}%), falling ≥${SC.sym.minMovePct}% in total; lower line = at least 2 swing lows, each higher than the one before, rising ≥${SC.sym.minMovePct}% in total. At least 2 pivots on each line must sit within ${SC.sym.tolPct}% of it, total touches ≥ ${SC.sym.minTouches}; the gap between the lines has narrowed to ≤ ${Math.round(SC.sym.squeezeMax*100)}% of its start and not yet closed; today's close is between them. The window with the most touches (then the longest) is reported. Neutral: it is a coil, not a direction.`,
+    test(x){
+      const T = SC.sym, n = x.n, c = x.c;
+      if(!x.hasOhlc) return null;
+      let best = null;
+      for(const W of T.windows){
+        if(n < W + T.k + 5) continue;
+        const start = n - W, { hs, ls } = swingPivots(x, start, n-1, T.k);
+        if(hs.length < 2 || ls.length < 2) continue;
+        const kh = keepChain(hs, i=>x.H(i), -1, T.stepPct), kl = keepChain(ls, i=>x.Lw(i), 1, T.stepPct);
+        if(kh.length < 2 || kl.length < 2) continue;
+        const ha = kh[0], hb = kh[kh.length-1], la = kl[0], lb = kl[kl.length-1];
+        if(1 - x.H(hb) / x.H(ha) < T.minMovePct/100) continue;
+        if(x.Lw(lb) / x.Lw(la) - 1 < T.minMovePct/100) continue;
+        const up = lineThrough(ha, x.H(ha), hb, x.H(hb)), lo = lineThrough(la, x.Lw(la), lb, x.Lw(lb));
+        const hiTouch = kh.filter(i=>Math.abs(x.H(i) / up(i) - 1) <= T.tolPct/100);
+        const loTouch = kl.filter(i=>Math.abs(x.Lw(i) / lo(i) - 1) <= T.tolPct/100);
+        if(hiTouch.length < 2 || loTouch.length < 2) continue;
+        const touches = hiTouch.length + loTouch.length;
+        if(touches < T.minTouches) continue;
+        const st = Math.min(ha, la), gap0 = up(st) - lo(st), gapNow = up(n-1) - lo(n-1), last = c[n-1];
+        if(!(gap0 > 0) || !(gapNow > 0) || gapNow > gap0*T.squeezeMax) continue;
+        if(last > up(n-1) || last < lo(n-1)) continue;                              // latest close still inside
+        if(!best || touches > best.touches || (touches === best.touches && W > best.W)) best = { W, touches, hiTouch, loTouch, ha, la, upNow: up(n-1), loNow: lo(n-1), gapNow, gap0, last };
+      }
+      if(!best) return null;
+      const items = [
+        { k:'seg', a:best.ha, ya:x.H(best.ha), b:n-1, yb:best.upNow, label:'Falling highs', tone:'red' },
+        { k:'seg', a:best.la, ya:x.Lw(best.la), b:n-1, yb:best.loNow, label:'Rising lows', tone:'green' }
+      ];
+      best.hiTouch.forEach(i=>items.push({ k:'mark', i, y:x.H(i), label:'', tone:'red' }));
+      best.loTouch.forEach(i=>items.push({ k:'mark', i, y:x.Lw(i), label:'', tone:'green' }));
+      return { detail: `${best.touches} touches (${best.hiTouch.length} on falling highs, ${best.loTouch.length} on rising lows) over ${best.W} sessions; range has narrowed to ${Math.round(best.gapNow/best.gap0*100)}% of its start; close ${fx(best.last)} sits between ${fx(best.loNow)} and ${fx(best.upNow)}`,
+        viz: { sma:[50], preferCandles:true, items } };
+    } },
+  { id:'baseOnBase', name:'Base on Base', cat:'Bases and Continuation', bias:'Bullish', min:160,
+    rule: () => `A stock that broke out of one base, climbed ${SC.bob.minAdvancePct}–${SC.bob.maxAdvancePct}%, and is now building a second shallow base on top of it without falling back into the first.`,
+    how: () => `Second base = the last ${SC.bob.baseSizes.join('/')} sessions (the longest that fits): no more than ${SC.bob.maxDepthPct}% from its high close to its low close, and today's close within ${SC.bob.nearHighPct}% of that high. First base = the ${SC.bob.firstBaseSessions} sessions ending on the last close that was under the second base's low, within ${SC.bob.maxGapSessions} sessions before the second base began; it was no more than ${SC.bob.firstMaxDepthPct}% deep and its high close is BELOW the second base's low by at least ${SC.bob.minClearPct}% (price never fell back into it). The second base's high is ${SC.bob.minAdvancePct}–${SC.bob.maxAdvancePct}% above the first base's high. Closing prices only.`,
+    test(x){
+      const B = SC.bob, n = x.n, c = x.c;
+      for(const S of B.baseSizes){
+        const s = n - S;
+        if(s - B.maxGapSessions < B.firstBaseSessions) continue;
+        const hiW = x.hiOf(s, n-1), loW = x.loOf(s, n-1), H2 = hiW.v, L2 = loW.v;
+        if((1 - L2/H2)*100 > B.maxDepthPct) continue;
+        if(c[n-1] < H2*(1 - B.nearHighPct/100)) continue;
+        let b = -1;
+        for(let i=s-1; i>=s-B.maxGapSessions; i--) if(c[i] < L2){ b = i; break; }   // the breakout from the first base happened after this
+        if(b < B.firstBaseSessions) continue;
+        const f0 = b - B.firstBaseSessions, h1 = x.hiOf(f0, b), l1 = x.loOf(f0, b), H1 = h1.v;
+        if(H1 * (1 + B.minClearPct/100) > L2) continue;                                                          // the second base's low must sit above the first base's high
+        if((1 - l1.v/H1)*100 > B.firstMaxDepthPct) continue;
+        const adv = (H2/H1 - 1)*100;
+        if(adv < B.minAdvancePct || adv > B.maxAdvancePct) continue;
+        return { detail: `Second base ${S} sessions, ${fp((1-L2/H2)*100)} deep (${fx(L2)}–${fx(H2)}) sitting ${fp((L2/H1-1)*100)} above the first base's high ${fx(H1)}; advance between the bases ${fp(adv)}; close ${fx(c[n-1])} is ${fp((1-c[n-1]/H2)*100)} under the second base's high`,
+          viz: { sma:[50], items:[
+            { k:'zone', a:f0, b:b, lo:l1.v, hi:H1, label:'First base', tone:'amber' },
+            { k:'hline', a:f0, b:n-1, y:H1, label:'First pivot ' + fx(H1), dashed:true, tone:'amber' },
+            { k:'zone', a:s, b:n-1, lo:L2, hi:H2, label:'Second base', tone:'blue' },
+            { k:'hline', a:s, b:n-1, y:H2, label:'Second pivot ' + fx(H2), dashed:true, tone:'green' }] } };
+      }
+      return null;
+    } },
   { id:'stage4', name:'Stage 4 Breakdown', cat:'Breakouts and Trend', bias:'Bearish', min:215,
     rule: () => `A stock that was near its 52-week high within three months loses its 150-day average, which has turned down, and within six weeks closes under three months of support. The break came in the last ${SC.stage4.lookback} sessions.`,
     how: () => `The highest close of the last ${SC.stage4.nearHighWithin} sessions was within ${SC.stage4.nearHighPct}% of the 52-week high; today's close is under the 150 DMA, which is lower than ${SC.stage4.fallingOver} sessions ago; within the last ${SC.stage4.lookback} sessions a close fell below the lowest close of the prior ${SC.stage4.supportSessions} sessions (three months).`,
@@ -3514,7 +3637,32 @@ const SCANS = [
       return null;
     } }
 ];
-const SCAN_CATEGORIES = ['All', 'Bases and Continuation', 'Breakouts and Trend'];
+// ----- Relative Strength: stock return minus index return over the same window (index closes stored in price_history.idx) -----
+const REL_INDICES = [
+  { key:'N50',   id:'n50',   label:'Nifty 50' },
+  { key:'N500',  id:'n500',  label:'Nifty 500' },
+  { key:'MS400', id:'ms400', label:'Nifty MidSmallcap 400' }
+];
+function relScan(ix, pk){
+  const P = () => SC.rel[pk];
+  return { id:`rel_${ix.id}_${pk}`, name:`Outperforming ${ix.label} — ${SC.rel[pk].label}`, cat:'Relative Strength', bias:'Bullish', rel:true, ixKey:ix.key, ixLabel:ix.label, min: SC.rel[pk].sessions + 1,
+    rule: () => `Stocks whose ${P().label.toLowerCase()} return is at least ${P().pts} percentage points ahead of the ${ix.label}'s.`,
+    how: () => `Return over the last ${P().sessions} trading sessions (split/bonus/dividend-adjusted closes) minus the ${ix.label}'s return over the same sessions (NSE's daily index file, stored alongside the prices). A stock up 45% while the index is up 20% scores +25 points. Threshold: ${P().pts} points (SCAN_CONFIG.rel). It is a difference in percentage points, not a ratio. The chart's dashed line is the index rebased to the stock's price at the start of the window.`,
+    test(x){
+      const ph = priceHistory, I = ph && ph.idx && ph.idx[ix.key], n = x.n, c = x.c;
+      if(!I || I.length !== ph.dates.length) return null;
+      const i1 = n - 1, i0 = n - 1 - P().sessions;
+      if(i0 < 0) return null;
+      const off = I.length - c.length, a = I[off + i1], b = I[off + i0];
+      if(!(a > 0 && b > 0 && c[i0] > 0)) return null;
+      const sr = (c[i1] / c[i0] - 1) * 100, ir = (a / b - 1) * 100, d = sr - ir;
+      if(d < P().pts) return null;
+      return { detail: `${P().label}: stock ${sr>=0?'+':''}${sr.toFixed(1)}% vs ${ix.label} ${ir>=0?'+':''}${ir.toFixed(1)}% → ${d>=0?'+':''}${d.toFixed(1)} points ahead`, rel:{ sr, ir, d },
+        viz: { items:[{ k:'mark', i:i0, y:c[i0], label:'', tone:'amber' }, { k:'mark', i:i1, y:c[i1], label:'', tone:'green' }], ref:{ key:ix.key, label:ix.label, i0 } } };
+    } };
+}
+REL_INDICES.forEach(ix=>['m3','y1'].forEach(pk=>SCANS.push(relScan(ix, pk))));
+const SCAN_CATEGORIES = ['All', 'Bases and Continuation', 'Breakouts and Trend', 'Relative Strength'];
 // Small schematic of each pattern for the (i) popup — a simplified drawing of the rule, like the website's explainers.
 function scanSchematic(id, bias){
   const col = bias === 'Bearish' ? 'var(--red)' : (bias === 'Neutral' ? 'var(--text-dim)' : 'var(--green)'), ma = 'var(--amber)';
@@ -3524,6 +3672,7 @@ function scanSchematic(id, bias){
   const dot = (x1,y,x2) => `<line x1="${x1}" x2="${x2}" y1="${y}" y2="${y}" style="stroke:${col}" stroke-width="1.3" stroke-dasharray="3 3"/>`;
   const pt = (x,y) => `<circle cx="${x}" cy="${y}" r="3.8" style="fill:var(--panel);stroke:${col}" stroke-width="2"/>`;
   let b = '';
+  if(/^rel_/.test(id)) return `<svg viewBox="0 0 260 100" width="100%" style="display:block; border-radius:6px; background:var(--panel-2); margin-bottom:8px;">` + line([[20,78],[80,72],[140,62],[240,52]], 2, '#6fa8dc') + line([[20,82],[70,66],[110,52],[160,34],[240,14]]) + `</svg>`;
   switch(id){
     case 'vcp': case 'vcpPivot':
       b = box(60,20,110,75) + box(110,22,150,60) + box(150,24,180,47) + box(180,26,215,36) + dot(60,22,235) +
@@ -3571,6 +3720,15 @@ function scanSchematic(id, bias){
     case 'cupHandle':
       b = `<path d="M40 28 Q120 128 200 28 Z" style="fill:${col}" fill-opacity="0.16"/>` + `<path d="M40 28 Q120 128 200 28" fill="none" style="stroke:${col}" stroke-width="2.4" stroke-linecap="round"/>` + dot(40,28,245) + line([[20,60],[40,28]]) + line([[200,28],[214,40],[228,36],[244,24]]) + pt(244,24);
       break;
+    case 'descTriangle':
+      b = `<path d="M20 22 L240 70 L240 70 L20 70 Z" style="fill:${col}" fill-opacity="0.14"/>` + dot(20,70,245) + line([[20,24],[45,70],[70,40],[98,70],[124,50],[152,70],[178,58],[206,70],[232,66]]) + `<path d="M20 22 L240 70" fill="none" style="stroke:${col}" stroke-width="1.3" stroke-dasharray="3 3"/>` + pt(232,66);
+      break;
+    case 'symTriangle':
+      b = `<path d="M20 20 L240 55 L20 90 Z" style="fill:${col}" fill-opacity="0.14"/>` + `<path d="M20 20 L240 55 M20 90 L240 55" fill="none" style="stroke:${col}" stroke-width="1.3" stroke-dasharray="3 3"/>` + line([[20,22],[50,84],[80,30],[108,76],[136,38],[160,68],[184,46],[206,60],[226,54]]) + pt(226,54);
+      break;
+    case 'baseOnBase':
+      b = box(20,64,85,86) + box(120,34,225,54) + dot(20,64,235) + dot(120,34,235) + line([[20,84],[40,66],[55,80],[72,64],[90,62],[104,44],[120,34],[140,52],[160,38],[184,50],[206,36],[225,40]]) + pt(225,40);
+      break;
     case 'stage4':
       b = line([[20,30],[240,72]], 2, ma) + dot(90,48,240) + line([[20,22],[80,30],[105,46],[135,40],[160,54],[190,68],[232,88]]) + pt(168,58);
       break;
@@ -3585,6 +3743,7 @@ let priceHistory = null;       // { lastDate, dates, s:{SYM:{c,v}} }
 let scanDataError = null;
 let scanResults = null;        // id -> [{sym, detail, isNew, close, rs, turnover}]
 let scanScannedCount = 0;
+let scanIdxOk = false;         // the three index series (Nifty 50/500/MidSmallcap 400) are stored and aligned with the dates
 async function fetchPriceHistory(){
   const { data, error } = await sb.from('price_history').select('state').maybeSingle();
   if(error){
@@ -3629,8 +3788,11 @@ function applyPriceDay(ph, resp){
     if(e.v.length > SCAN_VOLUME_DAYS) e.v.shift();
     if(hasOhlc){ if(e.o.length > SCAN_HISTORY_DAYS) e.o.shift(); if(e.h.length > SCAN_HISTORY_DAYS) e.h.shift(); if(e.l.length > SCAN_HISTORY_DAYS) e.l.shift(); }
   });
+  // index series (Nifty 50 / 500 / MidSmallcap 400) aligned with ph.dates; a day with no index file carries the last value forward
+  if(ph.idx) Object.keys(ph.idx).forEach(k=>{ const a = ph.idx[k], v = resp.indices && resp.indices[k]; a.push(v != null ? v : a[a.length-1]); });
   ph.dates.push(resp.date);
   if(ph.dates.length > SCAN_HISTORY_DAYS) ph.dates.shift();
+  if(ph.idx) Object.keys(ph.idx).forEach(k=>{ while(ph.idx[k].length > ph.dates.length) ph.idx[k].shift(); });
   ph.lastDate = resp.date;
   return true;
 }
@@ -3689,6 +3851,7 @@ function computeScanResults(){
   scanResults = {};
   SCANS.forEach(s=>{ scanResults[s.id] = []; });
   scanScannedCount = 0;
+  scanIdxOk = !!(priceHistory && priceHistory.idx && REL_INDICES.every(ix=>priceHistory.idx[ix.key] && priceHistory.idx[ix.key].length === priceHistory.dates.length));
   if(!priceHistory) return;
   const rsMap = scanRsMap();
   Object.keys(priceHistory.s).forEach(sym=>{
@@ -3704,7 +3867,7 @@ function computeScanResults(){
       const r = s.test(cx);
       if(!r) return;
       const isNew = (n-1 >= s.min) ? !s.test(cp) : true;
-      scanResults[s.id].push({ sym, detail: r.detail, viz: r.viz, isNew, close: e.c[n-1], rs, turnover });
+      scanResults[s.id].push({ sym, detail: r.detail, viz: r.viz, isNew, close: e.c[n-1], rs, turnover, rel: r.rel || null, relD: r.rel ? r.rel.d : null });
     });
   });
 }
@@ -3755,8 +3918,8 @@ function scanSectorPanel(){
     const sc = SCANS.find(x=>x.id===scanOpen);
     body = scanSectorBlock(`${sc.name} — by sector`, [scanOpen], sc.bias);
   } else {
-    body = scanSectorBlock('Bullish setups — top sectors', SCANS.filter(x=>x.bias==='Bullish').map(x=>x.id), 'Bullish') +
-           scanSectorBlock('Bearish setups — top sectors', SCANS.filter(x=>x.bias==='Bearish').map(x=>x.id), 'Bearish');
+    body = scanSectorBlock('Bullish setups — top sectors', SCANS.filter(x=>x.bias==='Bullish' && !x.rel).map(x=>x.id), 'Bullish') +
+           scanSectorBlock('Bearish setups — top sectors', SCANS.filter(x=>x.bias==='Bearish' && !x.rel).map(x=>x.id), 'Bearish');
   }
   return `<div class="panel"><h2>Where the setups are</h2>${body}
     <div class="save-note">Count = distinct stocks matching ${scanOpen ? 'this scan' : 'at least one scan of that bias'}. Sector = NSE's industry classification. Click a sector to filter.</div></div>`;
@@ -3798,7 +3961,7 @@ function renderScans(){
     const nNew = rows.filter(r=>r.isNew).length;
     return `<div class="scan-card" onclick="openScan('${s.id}')">
       <div class="scan-card-top"><span class="scan-name">${escapeHtml(s.name)}</span><span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span></div>
-      <div class="scan-count">${rows.length ? `${rows.length} Match${rows.length===1?'':'es'}` : '<span style="color:var(--text-dim)">No Matches Today</span>'}${nNew ? ` <span class="scan-new">${nNew} new</span>` : ''}</div>
+      <div class="scan-count">${(s.rel && !scanIdxOk) ? '<span style="color:var(--text-dim)">Index history not loaded yet</span>' : (rows.length ? `${rows.length} Match${rows.length===1?'':'es'}` : '<span style="color:var(--text-dim)">No Matches Today</span>')}${nNew ? ` <span class="scan-new">${nNew} new</span>` : ''}</div>
       <div class="scan-rule">${escapeHtml(s.rule())}</div>
       <div class="scan-card-foot">${tipIcon('scan:'+s.id)}</div>
     </div>`;
@@ -3867,6 +4030,13 @@ function scanChartSvg(sym, e, viz, opt){
   ((viz && viz.items) || []).forEach(it=>{
     [it.lo, it.hi, it.y, it.ya, it.yb].forEach(v=>{ if(v!=null){ if(v < lo) lo = v; if(v > hi) hi = v; } });
   });
+  // Relative Strength scans: the index rebased to the stock's price at the start of the comparison window
+  let refVals = null;
+  if(viz && viz.ref && ph.idx && ph.idx[viz.ref.key] && ph.idx[viz.ref.key].length === ph.dates.length){
+    const I = ph.idx[viz.ref.key], off = I.length - n, i0 = viz.ref.i0, b0 = I[off + i0];
+    if(b0 > 0 && c[i0] > 0){ refVals = new Array(n).fill(null); for(let i=Math.max(0,i0); i<n; i++) refVals[i] = c[i0] * I[off + i] / b0; }
+  }
+  if(refVals) for(let i=start; i<n; i++){ const v = refVals[i]; if(v != null){ if(v < lo) lo = v; if(v > hi) hi = v; } }
   const span0 = hi - lo || 1;
   emaList.forEach(k=>{ for(let i=start; i<n; i++){ const v = emaAt(k, i); if(v!=null && v >= lo - span0*0.15 && v <= hi + span0*0.15){ if(v < lo) lo = v; if(v > hi) hi = v; } } });
   const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
@@ -3907,6 +4077,11 @@ function scanChartSvg(sym, e, viz, opt){
     for(let i=start; i<n; i++){ const v = emaAt(k, i); if(v==null) continue; d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1); }
     if(d) g += `<path d="${d}" fill="none" style="stroke:${EMA_COLOR[k]}" stroke-width="${mini?1:1.5}" stroke-opacity="0.95" stroke-linejoin="round"/>`;
   });
+  if(refVals){
+    let d = '';
+    for(let i=start; i<n; i++){ const v = refVals[i]; if(v == null) continue; d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1); }
+    if(d) g += `<path d="${d}" fill="none" style="stroke:#6fa8dc" stroke-width="${mini?1.4:2}" stroke-dasharray="5 3" stroke-linejoin="round"/>`;
+  }
   if(candles){
     const cw = Math.max(1.3, Math.min(11, plotW / cnt * 0.72));
     for(let i=start; i<n; i++){
@@ -4061,6 +4236,7 @@ function renderScanChartModal(){
     // the pattern's own markings are not written on the chart (it got too busy): list them here instead
     const keyItems = [], seen = {};
     ((r.viz && r.viz.items) || []).forEach(it=>{ if(it.label && !seen[it.label]){ seen[it.label] = 1; keyItems.push(`<span class="lg"><i style="background:${TONE[it.tone]||TONE.amber}"></i>${escapeHtml(it.label)}</span>`); } });
+    if(r.viz && r.viz.ref) keyItems.push(`<span class="lg"><i style="background:#6fa8dc"></i>${escapeHtml(r.viz.ref.label)} (dashed, rebased to the stock at the start of the window)</span>`);
     body = `<div class="scan-chart-ctl"><span>Range:</span>${bar('Pattern', null)}${bar('3M', 63)}${bar('6M', 126)}${bar('1Y', 252)}
         ${canCandle ? `<span style="margin-left:12px;">Style:</span><button class="${showCandles?'active':''}" onclick="setScanChartStyle('candle')">Candles</button><button class="${showCandles?'':'active'}" ${forced?'disabled title="This pattern is measured on highs and lows, so it is always drawn as candles"':''} onclick="setScanChartStyle('line')">Line</button>` : ''}
         ${showCandles ? '' : '<span class="lg"><i style="background:var(--text)"></i>Close</span>'}${emaLegend}</div>
@@ -4222,7 +4398,7 @@ function renderScanDetail(){
       (rows.length > shown.length ? `<div style="text-align:center; margin-top:12px;"><button class="ghost small" onclick="moreScanCharts()">Show ${Math.min(36, rows.length - shown.length)} more (${rows.length - shown.length} left)</button></div>` : '');
   } else {
     body = `<div class="stock-table-list" style="max-height:760px; margin-top:8px;"><table style="font-size:13px;">
-        <tr><th>Stock</th>${th('crore','Mcap (₹ Cr)')}${th('close','Price')}${th('rs','RS vs 750')}${th('turnover','Avg turnover (₹ Cr)')}<th>Why it matches</th><th>Catalyst</th><th></th></tr>
+        <tr><th>Stock</th>${th('crore','Mcap (₹ Cr)')}${th('close','Price')}${s.rel ? th('relD','Points ahead of ' + s.ixLabel) : ''}${th('rs','RS vs 750')}${th('turnover','Avg turnover (₹ Cr)')}<th>Why it matches</th><th>Catalyst</th><th></th></tr>
         ${rows.map((r,i)=>{
           const watched = watchlist.includes(r.sym);
           const q = escapeHtml(r.sym).replace(/'/g,"\\'");
@@ -4231,6 +4407,7 @@ function renderScanDetail(){
               <div style="font-weight:normal; font-size:11px; color:var(--text-dim);">${escapeHtml(r.name)}${r.industry ? ' · ' + escapeHtml(r.industry) : ''}</div></td>
             <td style="text-align:right; white-space:nowrap;">${r.crore!=null ? formatCrore(r.crore) : (mcapLoading && !mcapDone.has(r.sym) ? '…' : '—')}</td>
             <td style="text-align:right;">${fx(r.close)}</td>
+            ${s.rel && r.rel ? `<td style="text-align:right; white-space:nowrap;"><b class="pos">+${r.rel.d.toFixed(1)}</b><div style="font-size:11px; color:var(--text-dim);">${r.rel.sr>=0?'+':''}${r.rel.sr.toFixed(0)}% vs ${r.rel.ir>=0?'+':''}${r.rel.ir.toFixed(0)}%</div></td>` : ''}
             <td class="${rsRatingClass(r.rs)}" style="text-align:right;">${r.rs ?? '—'}</td>
             <td style="text-align:right;">${r.turnover==null ? '—' : r.turnover.toFixed(1)}</td>
             <td style="font-size:12px; min-width:260px;">${escapeHtml(r.detail)}</td>
@@ -4278,9 +4455,9 @@ async function copyScanTv(btn){
 }
 function exportScanCsv(){
   const s = SCANS.find(x=>x.id===scanOpen);
-  const head = ['Symbol','Name','Industry','Mcap_Cr','Price','RS_vs_750','Avg_turnover_Cr','New_today','Why','Catalyst_type','Catalyst_headline','Catalyst_date'];
+  const head = ['Symbol','Name','Industry','Mcap_Cr','Price','RS_vs_750','Avg_turnover_Cr','New_today','Points_ahead_of_index','Why','Catalyst_type','Catalyst_headline','Catalyst_date'];
   const esc = v => { const t = v==null ? '' : String(v); return /[",\n]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
-  const csv = [head].concat(scanLastList.map(r=>[r.sym, r.name, r.industry, r.crore, r.close, r.rs, r.turnover==null?'':r.turnover.toFixed(1), r.isNew?'yes':'', r.detail, r.cat ? r.cat.type : '', r.cat ? r.cat.title : '', r.cat ? (r.cat.pubDate||'').slice(0,10) : ''])).map(r=>r.map(esc).join(',')).join('\n');
+  const csv = [head].concat(scanLastList.map(r=>[r.sym, r.name, r.industry, r.crore, r.close, r.rs, r.turnover==null?'':r.turnover.toFixed(1), r.isNew?'yes':'', r.rel ? r.rel.d.toFixed(1) : '', r.detail, r.cat ? r.cat.type : '', r.cat ? r.cat.title : '', r.cat ? (r.cat.pubDate||'').slice(0,10) : ''])).map(r=>r.map(esc).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
   a.download = 'scan-' + s.id + '-' + new Date().toISOString().slice(0,10) + '.csv';

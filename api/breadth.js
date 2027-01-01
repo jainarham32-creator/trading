@@ -62,6 +62,31 @@ function isoFromNseDate(s) {
   return mon === -1 ? null : `${m[3]}-${String(mon + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
 }
 
+// Index closes for the Technical Scans' Relative Strength scans: Nifty 50, Nifty 500 and Nifty MidSmallcap 400 from NSE's
+// all-indices daily file. Returned only when the file's own "Index Date" is the requested day (a holiday serves nothing / an old file).
+const IDX_NAMES = { 'nifty 50': 'N50', 'nifty 500': 'N500', 'nifty midsmallcap 400': 'MS400' };
+async function fetchIndexCloses(date, wantIso) {
+  try {
+    const r = await fetch(`https://archives.nseindia.com/content/indices/ind_close_all_${ddmmyyyy(date)}.csv`, { headers: NSE_HEADERS });
+    if (!r.ok) return null;
+    const lines = (await r.text()).trim().split('\n');
+    const h = lines[0].split(',').map((x) => x.trim().toLowerCase());
+    const nameI = h.indexOf('index name'), dateI = h.indexOf('index date'), closeI = h.indexOf('closing index value');
+    if (nameI === -1 || dateI === -1 || closeI === -1) return null;
+    const out = {};
+    for (let i = 1; i < lines.length; i++) {
+      const c = lines[i].split(',');
+      const key = IDX_NAMES[(c[nameI] || '').trim().toLowerCase()];
+      if (!key) continue;
+      const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec((c[dateI] || '').trim());
+      if (!m || `${m[3]}-${m[2]}-${m[1]}` !== wantIso) return null;
+      const v = parseFloat(c[closeI]);
+      if (!isNaN(v)) out[key] = v;
+    }
+    return Object.keys(out).length ? out : null;
+  } catch (e) { return null; }
+}
+
 module.exports = async (req, res) => {
   let date;
   if (req.query && req.query.date) {
@@ -90,7 +115,8 @@ module.exports = async (req, res) => {
       res.status(200).json({ date: wantIso, closes: null, volumes: null, prevCloses: null, error: `market closed on ${wantIso} (NSE served the ${parsed.fileDate} file)` });
       return;
     }
-    res.status(200).json({ date: wantIso, closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses, opens: parsed.opens, highs: parsed.highs, lows: parsed.lows, error: null });
+    const indices = await fetchIndexCloses(date, wantIso);
+    res.status(200).json({ date: wantIso, closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses, opens: parsed.opens, highs: parsed.highs, lows: parsed.lows, indices, error: null });
   } catch (e) {
     res.status(200).json({ date: date.toISOString().slice(0, 10), closes: null, volumes: null, error: e.message || String(e) });
   }
