@@ -3375,7 +3375,64 @@ const SCANS = [
     } }
 ];
 const SCAN_CATEGORIES = ['All', 'Bases and Continuation', 'Breakouts and Trend'];
-SCANS.forEach(s=>{ TIPS['scan:'+s.id] = () => `<b>${escapeHtml(s.name)}</b><br>${escapeHtml(s.rule())}<br><br><b>Exactly how it's measured</b><br>${escapeHtml(s.how())}<br><br><i>Closing prices only (adjusted for splits, bonuses and dividends); no intraday highs or lows. A rules-based screen, not a signal — look at the chart before acting.</i>`; });
+// Small schematic of each pattern for the (i) popup — a simplified drawing of the rule, like the website's explainers.
+function scanSchematic(id, bias){
+  const col = bias === 'Bearish' ? 'var(--red)' : (bias === 'Neutral' ? 'var(--text-dim)' : 'var(--green)'), ma = 'var(--amber)';
+  const P = pts => pts.map((q,i)=>(i ? 'L' : 'M') + q[0] + ' ' + q[1]).join('');
+  const line = (pts, w, c) => `<path d="${P(pts)}" fill="none" style="stroke:${c||col}" stroke-width="${w||2.4}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const box = (x1,y1,x2,y2,op) => `<rect x="${x1}" y="${y1}" width="${x2-x1}" height="${y2-y1}" style="fill:${col}" fill-opacity="${op||0.18}"/>`;
+  const dot = (x1,y,x2) => `<line x1="${x1}" x2="${x2}" y1="${y}" y2="${y}" style="stroke:${col}" stroke-width="1.3" stroke-dasharray="3 3"/>`;
+  const pt = (x,y) => `<circle cx="${x}" cy="${y}" r="3.8" style="fill:var(--panel);stroke:${col}" stroke-width="2"/>`;
+  let b = '';
+  switch(id){
+    case 'vcp': case 'vcpPivot':
+      b = box(60,20,110,75) + box(110,22,150,60) + box(150,24,180,47) + box(180,26,215,36) + dot(60,22,235) +
+          line([[20,92],[60,20],[85,75],[110,22],[130,60],[150,24],[165,47],[180,26],[195,36],[215,28]]) + (id==='vcpPivot' ? pt(215,28) : '');
+      break;
+    case 'stage2':
+      b = line([[20,86],[220,34]], 1.8, ma) + line([[20,92],[220,52]], 1.8, '#6fa8dc') + line([[20,97],[220,66]], 1.8, 'var(--red)') +
+          line([[20,80],[55,62],[85,68],[125,42],[165,46],[225,16]]);
+      break;
+    case 'golden':
+      b = line([[20,62],[235,54]], 2, 'var(--red)') + line([[20,84],[150,58],[235,28]], 2.2, ma) + pt(150,58);
+      break;
+    case 'breakout52':
+      b = dot(30,40,150) + line([[20,82],[50,56],[70,70],[95,46],[115,60],[140,42],[165,30],[200,20],[238,12]]) + pt(165,30);
+      break;
+    case 'tightHigh':
+      b = dot(20,20,240) + box(100,22,215,36) + line([[20,92],[80,30],[100,23],[120,33],[140,25],[160,34],[180,26],[215,31]]);
+      break;
+    case 'pullback50':
+      b = line([[20,84],[230,42]], 2, ma) + line([[20,78],[70,40],[100,28],[140,56],[172,49],[232,20]]) + pt(140,56);
+      break;
+    case 'reclaim200':
+      b = box(62,20,192,84,0.10) + line([[20,56],[240,56]], 2, 'var(--red)') + line([[20,30],[62,52],[100,76],[140,72],[170,66],[194,50],[240,30]]) + pt(194,50);
+      break;
+    case 'threeWT':
+      b = box(140,17,240,28) + line([[20,92],[70,50],[105,30],[130,23],[150,22],[190,24],[232,22]]) + pt(232,22);
+      break;
+    case 'flatBase':
+      b = box(80,20,235,48) + dot(80,20,240) + line([[20,92],[80,20],[100,44],[120,26],[140,46],[160,28],[180,44],[200,27],[235,30]]);
+      break;
+    case 'htf':
+      b = box(70,18,200,40) + line([[20,96],[70,18],[95,32],[120,24],[145,37],[170,30],[200,35]]) + dot(70,18,220);
+      break;
+    case 'bullFlag':
+      b = `<path d="M80 20 L205 40 L205 56 L80 36 Z" style="fill:${col}" fill-opacity="0.16"/>` +
+          line([[30,94],[80,20],[105,40],[120,30],[145,46],[160,38],[190,54]]);
+      break;
+    case 'darvas':
+      b = box(40,58,92,82) + box(100,38,152,62) + box(160,18,218,42) + dot(160,18,238) +
+          line([[20,92],[40,62],[55,80],[72,64],[92,78],[104,42],[120,60],[138,44],[152,58],[164,22],[182,40],[200,24],[218,38]], 2.2);
+      break;
+    case 'stage4':
+      b = line([[20,30],[240,72]], 2, ma) + dot(90,48,240) + line([[20,22],[80,30],[105,46],[135,40],[160,54],[190,68],[232,88]]) + pt(168,58);
+      break;
+    default: b = line([[20,80],[100,40],[180,60],[240,20]]);
+  }
+  return `<svg viewBox="0 0 260 100" width="100%" style="display:block; border-radius:6px; background:var(--panel-2); margin-bottom:8px;">${b}</svg>`;
+}
+SCANS.forEach(s=>{ TIPS['scan:'+s.id] = () => scanSchematic(s.id, s.bias) + `<b>${escapeHtml(s.name)}</b><br>${escapeHtml(s.rule())}<br><br><b>Exactly how it's measured</b><br>${escapeHtml(s.how())}<br><br><i>Closing prices only (adjusted for splits, bonuses and dividends); no intraday highs or lows. A rules-based screen, not a signal — look at the chart before acting.</i>`; });
 
 // ----- data: price_history -----
 let priceHistory = null;       // { lastDate, dates, s:{SYM:{c,v}} }
@@ -3407,7 +3464,8 @@ function applyPriceDay(ph, resp){
   if(!resp || !resp.closes || !resp.date || (ph.lastDate && resp.date <= ph.lastDate)) return false;
   Object.keys(ph.s).forEach(sym=>{
     const e = ph.s[sym], lastC = e.c[e.c.length-1], px = resp.closes[sym];
-    if(px == null){ e.c.push(lastC); e.v.push(0); }
+    const hasOhlc = Array.isArray(e.o);   // older stored rows (before the candle upgrade) have no OHLC arrays
+    if(px == null){ e.c.push(lastC); e.v.push(0); if(hasOhlc){ e.o.push(0); e.h.push(0); e.l.push(0); } }
     else {
       const prev = resp.prevCloses ? resp.prevCloses[sym] : null;
       if(prev && lastC && Math.abs(prev/lastC - 1) > 0.0005){
@@ -3416,9 +3474,14 @@ function applyPriceDay(ph, resp){
       }
       e.c.push(px);
       e.v.push(resp.volumes && resp.volumes[sym]!=null ? resp.volumes[sym] : 0);
+      if(hasOhlc){   // open/high/low stored as basis-point offsets from that day's close, so a later split-rescale of the closes never invalidates them
+        const bp = val => (val!=null && px) ? Math.round((val/px - 1)*1e4) : 0;
+        e.o.push(bp(resp.opens && resp.opens[sym])); e.h.push(bp(resp.highs && resp.highs[sym])); e.l.push(bp(resp.lows && resp.lows[sym]));
+      }
     }
     if(e.c.length > SCAN_HISTORY_DAYS) e.c.shift();
     if(e.v.length > SCAN_VOLUME_DAYS) e.v.shift();
+    if(hasOhlc){ if(e.o.length > SCAN_HISTORY_DAYS) e.o.shift(); if(e.h.length > SCAN_HISTORY_DAYS) e.h.shift(); if(e.l.length > SCAN_HISTORY_DAYS) e.l.shift(); }
   });
   ph.dates.push(resp.date);
   if(ph.dates.length > SCAN_HISTORY_DAYS) ph.dates.shift();
@@ -3558,7 +3621,7 @@ function renderScans(){
   root.innerHTML = head + `
     <div class="scan-cats">${SCAN_CATEGORIES.map(c=>`<button class="${scanCat===c?'active':''}" onclick="setScanCat('${c}')">${c}</button>`).join('')}</div>
     <div class="scan-grid">${cards}</div>
-    <div class="save-note" style="margin-top:14px;">Scans re-run on the latest stored day every time you open this tab; the stored history is extended daily after the market closes. "new" = matches today but did not match yesterday. Only pattern scans that can be defined on closing prices are included — candlestick patterns need opens/highs/lows, which aren't stored.</div>`;
+    <div class="save-note" style="margin-top:14px;">Scans re-run on the latest stored day every time you open this tab; the stored history is extended daily after the market closes. "new" = matches today but did not match yesterday. The scan rules are measured on closing prices; charts show full candles. Candlestick-pattern and triangle scans are not included yet.</div>`;
 }
 let scanLastList = [];
 let scanViewMode = 'charts';        // 'list' | 'charts'
@@ -3588,6 +3651,10 @@ function vizIndices(viz){
 function scanChartSvg(sym, e, viz, opt){
   const c = e.c, n = c.length, ph = priceHistory;
   const W = opt.w, H = opt.h, mini = !!opt.mini;
+  // OHLC is stored as basis-point offsets from each day's close (so split rescales of the closes never break it)
+  const hasOhlc = Array.isArray(e.o) && Array.isArray(e.h) && Array.isArray(e.l) && e.o.length === n && e.h.length === n && e.l.length === n;
+  const candles = hasOhlc && opt.style !== 'line';
+  const O = i => c[i] * (1 + e.o[i] / 1e4), HI = i => c[i] * (1 + e.h[i] / 1e4), LO = i => c[i] * (1 + e.l[i] / 1e4);
   const padL = 6, padR = mini ? 6 : 58, padT = mini ? 6 : 12, padB = mini ? 6 : 22;
   const volH = opt.vol ? Math.round(H*(mini ? 0.22 : 0.24)) : 0;
   const plotW = W - padL - padR, plotH = H - padT - padB - volH;
@@ -3606,7 +3673,7 @@ function scanChartSvg(sym, e, viz, opt){
   const smaAt = (k, i) => (i+1-k < 0) ? null : (ps[i+1] - ps[i+1-k]) / k;
   // y range: closes + pattern geometry (+ moving averages only if they are near the price range)
   let lo = Infinity, hi = -Infinity;
-  for(let i=start; i<n; i++){ if(c[i] < lo) lo = c[i]; if(c[i] > hi) hi = c[i]; }
+  for(let i=start; i<n; i++){ const a = candles ? LO(i) : c[i], b = candles ? HI(i) : c[i]; if(a < lo) lo = a; if(b > hi) hi = b; }
   ((viz && viz.items) || []).forEach(it=>{
     [it.lo, it.hi, it.y, it.ya, it.yb].forEach(v=>{ if(v!=null){ if(v < lo) lo = v; if(v > hi) hi = v; } });
   });
@@ -3617,6 +3684,12 @@ function scanChartSvg(sym, e, viz, opt){
   const ys = v => padT + (1 - (v - lo) / (hi - lo)) * plotH;
   const clipId = 'cl' + Math.random().toString(36).slice(2, 8);
   let g = `<defs><clipPath id="${clipId}"><rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}"/></clipPath></defs>`;
+  // label "pill": readable over candles (panel-coloured box with a tone-coloured outline)
+  const tag = (x, y, text, tone, anchor) => {
+    if(!text) return '';
+    const w = text.length * 5.7 + 10, x0 = anchor === 'end' ? x - w : (anchor === 'middle' ? x - w/2 : x), col = TONE[tone] || TONE.blue;
+    return `<rect x="${x0.toFixed(1)}" y="${(y-11).toFixed(1)}" width="${w.toFixed(1)}" height="15" rx="3" style="fill:var(--panel);stroke:${col}" fill-opacity="0.93" stroke-width="0.9"/><text x="${(x0+5).toFixed(1)}" y="${y.toFixed(1)}" font-size="10" style="fill:${col}">${escapeHtml(text)}</text>`;
+  };
   // grid + y labels (large only)
   if(!mini){
     for(let k=0; k<=4; k++){
@@ -3636,35 +3709,46 @@ function scanChartSvg(sym, e, viz, opt){
   items.filter(it=>it.k==='span').forEach(it=>{
     const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b);
     g += `<rect x="${x1}" y="${padT}" width="${Math.max(1,x2-x1)}" height="${plotH}" style="fill:${TONE[it.tone]||TONE.blue}" fill-opacity="0.10"/>`;
-    if(!mini && it.label) g += `<text x="${x1+3}" y="${padT+11}" font-size="10" style="fill:${TONE[it.tone]||TONE.blue}">${escapeHtml(it.label)}</text>`;
+    if(!mini && it.label) g += tag(x1+3, padT+14, it.label, it.tone, 'start');
   });
   items.filter(it=>it.k==='zone').forEach(it=>{
     const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b), y1 = ys(it.hi), y2 = ys(it.lo);
     g += `<rect x="${x1}" y="${y1}" width="${Math.max(2,x2-x1)}" height="${Math.max(2,y2-y1)}" style="fill:${TONE[it.tone]||TONE.blue};stroke:${TONE[it.tone]||TONE.blue}" fill-opacity="0.16" stroke-opacity="0.55" stroke-dasharray="3 2"/>`;
-    if(!mini && it.label) g += `<text x="${x1+4}" y="${Math.max(padT+10, y1-4)}" font-size="10" style="fill:${TONE[it.tone]||TONE.blue}">${escapeHtml(it.label)}</text>`;
+    if(!mini && it.label) g += tag(x1+2, Math.max(padT+14, y1-5), it.label, it.tone, 'start');
   });
   // 2) price area + moving averages + price line
   let line = '', area = '';
   for(let i=start; i<n; i++){ const px = xs(i).toFixed(1), py = ys(c[i]).toFixed(1); line += (i===start ? 'M' : 'L') + px + ' ' + py; }
   area = line + `L${xs(n-1).toFixed(1)} ${padT+plotH}L${xs(start).toFixed(1)} ${padT+plotH}Z`;
-  g += `<g clip-path="url(#${clipId})"><path d="${area}" style="fill:var(--amber);stroke:none" fill-opacity="0.06"/>`;
+  g += `<g clip-path="url(#${clipId})">` + (candles ? '' : `<path d="${area}" style="fill:var(--amber);stroke:none" fill-opacity="0.06"/>`);
   smaList.forEach(k=>{
     let d = '';
     for(let i=start; i<n; i++){ const v = smaAt(k, i); if(v==null) continue; d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1); }
     if(d) g += `<path d="${d}" fill="none" style="stroke:${SMA_COLOR[k]||'var(--text-dim)'}" stroke-width="1.2" stroke-opacity="0.9"/>`;
   });
-  g += `<path d="${line}" fill="none" style="stroke:var(--text)" stroke-width="${mini?1.4:1.8}" stroke-linejoin="round"/></g>`;
+  if(candles){
+    const cw = Math.max(1.3, Math.min(11, plotW / cnt * 0.72));
+    for(let i=start; i<n; i++){
+      const o = O(i), up = c[i] >= o, col = up ? 'var(--green)' : 'var(--red)', x = xs(i);
+      const yo = ys(o), yc = ys(c[i]);
+      g += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${ys(HI(i)).toFixed(1)}" y2="${ys(LO(i)).toFixed(1)}" style="stroke:${col}" stroke-width="${mini?0.9:1.2}"/>`;
+      g += `<rect x="${(x - cw/2).toFixed(1)}" y="${Math.min(yo, yc).toFixed(1)}" width="${cw.toFixed(1)}" height="${Math.max(1, Math.abs(yo - yc)).toFixed(1)}" style="fill:${col}"/>`;
+    }
+    g += '</g>';
+  } else {
+    g += `<path d="${line}" fill="none" style="stroke:var(--text)" stroke-width="${mini?1.4:1.8}" stroke-linejoin="round"/></g>`;
+  }
   // 3) lines, segments, marks on top
   items.filter(it=>it.k==='hline').forEach(it=>{
     const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b), y = ys(it.y), col = TONE[it.tone]||TONE.amber;
     g += `<line x1="${x1}" x2="${x2}" y1="${y}" y2="${y}" style="stroke:${col}" stroke-width="1.2" ${it.dashed?'stroke-dasharray="5 3"':''}/>`;
-    if(!mini && it.label) g += `<text x="${x2-3}" y="${y+12}" text-anchor="end" font-size="10" style="fill:${col}">${escapeHtml(it.label)}</text>`;
+    if(!mini && it.label) g += tag(x2-3, y-5, it.label, it.tone||'amber', 'end');
   });
   items.filter(it=>it.k==='seg').forEach(it=>{
     const x1 = xs(Math.max(start, it.a)), x2 = xs(it.b), col = TONE[it.tone]||TONE.green;
     const ya = ys(it.ya), yb = ys(it.yb);
     g += `<line x1="${x1}" y1="${ya}" x2="${x2}" y2="${yb}" style="stroke:${col}" stroke-width="${mini?2:2.6}" stroke-opacity="0.75" stroke-linecap="round"/>`;
-    if(!mini && it.label) g += `<text x="${(x1+x2)/2-6}" y="${(ya+yb)/2}" text-anchor="end" font-size="10" style="fill:${col}">${escapeHtml(it.label)}</text>`;
+    if(!mini && it.label) g += tag((x1+x2)/2-6, (ya+yb)/2, it.label, it.tone||'green', 'end');
   });
   items.filter(it=>it.k==='mark').forEach(it=>{
     if(it.i < start) return;
@@ -3672,11 +3756,16 @@ function scanChartSvg(sym, e, viz, opt){
     g += `<circle cx="${x}" cy="${y}" r="${mini?2.8:3.8}" style="fill:${col};stroke:var(--panel)" stroke-width="1"/>`;
     if(!mini && it.label){
       const anchor = x > W - padR - 90 ? 'end' : 'start', dx = anchor === 'end' ? -7 : 7;
-      g += `<text x="${x+dx}" y="${y-7}" text-anchor="${anchor}" font-size="10" style="fill:${col}">${escapeHtml(it.label)}</text>`;
+      g += tag(x+dx, y-7, it.label, it.tone||'amber', anchor);
     }
   });
   // last close marker
-  g += `<circle cx="${xs(n-1)}" cy="${ys(c[n-1])}" r="${mini?2.5:3.5}" style="fill:var(--text)"/>`;
+  if(!candles) g += `<circle cx="${xs(n-1)}" cy="${ys(c[n-1])}" r="${mini?2.5:3.5}" style="fill:var(--text)"/>`;
+  if(!mini){
+    const upNow = n < 2 || c[n-1] >= (candles ? O(n-1) : c[n-2]), yy = ys(c[n-1]), colNow = upNow ? 'var(--green)' : 'var(--red)';
+    g += `<line x1="${padL}" x2="${padL+plotW}" y1="${yy}" y2="${yy}" style="stroke:${colNow}" stroke-width="0.8" stroke-dasharray="2 3" stroke-opacity="0.8"/>`;
+    g += `<rect x="${W-padR+2}" y="${yy-8}" width="${padR-4}" height="16" rx="2" style="fill:${colNow}"/><text x="${W-padR+2+(padR-4)/2}" y="${yy+4}" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">${fx(c[n-1])}</text>`;
+  }
   // volume strip — bold solid bars (green up day / red down day). A SPIKE (>= 1.5x the prior-50-session average)
   // is drawn at full strength with an amber outline, and labelled with its multiple on the large chart.
   if(volH){
@@ -3693,7 +3782,7 @@ function scanChartSvg(sym, e, viz, opt){
     for(let i=start; i<n; i++){
       const j = i - off;
       if(j < 0 || !v[j]) continue;
-      const up = i === 0 || c[i] >= c[i-1], a = avgAt(j), spike = !!(a && v[j] >= SPIKE * a);
+      const up = candles ? c[i] >= O(i) : (i === 0 || c[i] >= c[i-1]), a = avgAt(j), spike = !!(a && v[j] >= SPIKE * a);
       const bh = Math.max(1, Math.min(1, v[j] / vcap) * span), x = xs(i) - bw/2;
       g += `<rect x="${x.toFixed(1)}" y="${(base-bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" style="fill:${up?'var(--green)':'var(--red)'}${spike?';stroke:var(--amber)':''}" fill-opacity="${spike?1:0.72}" stroke-width="${spike?1.6:0}"/>`;
       if(spike && !mini && v[j] / a >= 2) g += `<text x="${xs(i).toFixed(1)}" y="${(base-bh-3).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="bold" style="fill:var(--amber)">${(v[j]/a).toFixed(1)}×</text>`;
@@ -3722,7 +3811,8 @@ function bindChartHover(svgHost, sym, e, geom){
     const d = scanDateAt(geom.ph, n, i), vi = e.v.length - (n - i);
     const vol = vi >= 0 && e.v[vi] ? ' · vol ' + Math.round(e.v[vi]).toLocaleString('en-IN') : '';
     const smas = geom.smaList.map(k=>{ const v = geom.smaAt(k, i); return v==null ? '' : ` · ${k} DMA ${fx(v)}`; }).join('');
-    ro.textContent = `${d || ''}  close ${fx(c[i])}${smas}${vol}`;
+    const ohlc = (Array.isArray(e.o) && e.o.length === n) ? `O ${fx(c[i]*(1+e.o[i]/1e4))} H ${fx(c[i]*(1+e.h[i]/1e4))} L ${fx(c[i]*(1+e.l[i]/1e4))} C ${fx(c[i])}` : `close ${fx(c[i])}`;
+    ro.textContent = `${d || ''}  ${ohlc}${smas}${vol}`;
   });
   svg.addEventListener('mouseleave', ()=>{ xl.setAttribute('visibility', 'hidden'); ro.textContent = ''; });
 }
@@ -3738,7 +3828,7 @@ function scanVolRatio(e){
 }
 function scanChartCardHtml(r, idx){
   const e = priceHistory.s[r.sym];
-  const { svg } = scanChartSvg(r.sym, e, r.viz, { w: 300, h: 170, mini: true, vol: true });
+  const { svg } = scanChartSvg(r.sym, e, r.viz, { w: 300, h: 170, mini: true, vol: true, style: 'candle' });
   const chg = e.c.length > 1 ? (e.c[e.c.length-1] / e.c[e.c.length-2] - 1) * 100 : null;
   const vr = scanVolRatio(e);
   return `<div class="scan-chart-card" onclick="openScanChart(${idx})">
@@ -3772,6 +3862,8 @@ function ensureScanChartModal(){
   return m;
 }
 let scanChartTab = 'pattern';   // 'pattern' | 'tv'
+let scanChartStyle = 'candle';  // 'candle' | 'line'
+function setScanChartStyle(v){ scanChartStyle = v; renderScanChartModal(); }
 function setScanChartTab(t){ scanChartTab = t; renderScanChartModal(); }
 function renderScanChartModal(){
   const r = scanLastList[scanChartIdx];
@@ -3794,12 +3886,14 @@ function renderScanChartModal(){
   if(scanChartTab === 'tv'){
     body = `<div id="tv-scan-host" class="tv-scan-host"></div><div class="save-note">TradingView's free embedded chart of the <b>BSE listing</b> (TradingView does not allow NSE stocks in embeds; prices are near-identical to NSE). If a stock has no BSE listing under the same ticker it shows "symbol isn't available" — use <b>Open in TradingView</b> (NSE, in your own account). It cannot draw this scan's pattern — use the Pattern tab for that.</div>`;
   } else {
-    chart = scanChartSvg(r.sym, e, r.viz, { w: 1000, h: 500, bars: scanChartBars, vol: true });
+    chart = scanChartSvg(r.sym, e, r.viz, { w: 1000, h: 520, bars: scanChartBars, vol: true, style: scanChartStyle });
+    const canCandle = Array.isArray(e.o) && e.o.length === e.c.length;
     const smaLegend = ((r.viz && r.viz.sma) || []).map(k=>`<span class="lg"><i style="background:${SMA_COLOR[k]||'var(--text-dim)'}"></i>${k} DMA</span>`).join('');
     body = `<div class="scan-chart-ctl"><span>Range:</span>${bar('Pattern', null)}${bar('3M', 63)}${bar('6M', 126)}${bar('1Y', 252)}
-        <span class="lg"><i style="background:var(--text)"></i>Close</span>${smaLegend}</div>
+        ${canCandle ? `<span style="margin-left:12px;">Style:</span><button class="${scanChartStyle==='candle'?'active':''}" onclick="setScanChartStyle('candle')">Candles</button><button class="${scanChartStyle==='line'?'active':''}" onclick="setScanChartStyle('line')">Line</button>` : ''}
+        ${(canCandle && scanChartStyle==='candle') ? '' : '<span class="lg"><i style="background:var(--text)"></i>Close</span>'}${smaLegend}</div>
       <div id="scan-chart-host">${chart.svg}</div>
-      <div class="save-note">Closing prices adjusted for splits/bonuses/dividends — the same series the scan was run on. Hover for values · ← → to step through matches.</div>`;
+      <div class="save-note">Candles are drawn from NSE's daily open/high/low/close (adjusted for splits/bonuses/dividends). The scan rules themselves are measured on closing prices, so pattern boxes and levels sit on closes. Hover for values · ← → to step through matches.</div>`;
   }
   m.innerHTML = `<div class="scan-modal-panel">
     <div class="scan-modal-top">

@@ -114,8 +114,10 @@ function parseClosesAndVolumes(text) {
   const volI = header.indexOf('TTL_TRD_QNTY');
   const prevCloseI = header.indexOf('PREV_CLOSE');
   const dateI = header.indexOf('DATE1');
+  const openI = header.indexOf('OPEN_PRICE'), highI = header.indexOf('HIGH_PRICE'), lowI = header.indexOf('LOW_PRICE');
   if (symI === -1 || seriesI === -1 || closeI === -1 || volI === -1) return null;
   const closes = {}, volumes = {}, prevCloses = {};
+  const opens = {}, highs = {}, lows = {};   // for the Technical Scans candle charts
   let fileDate = null; // the trading date INSIDE the file, e.g. 19-Oct-2026
   for (let i = 1; i < lines.length; i++) {
     const cells = lines[i].split(',');
@@ -127,12 +129,15 @@ function parseClosesAndVolumes(text) {
     const vol = parseFloat(cells[volI].trim());
     if (!isNaN(price)) closes[sym] = price;
     if (!isNaN(vol)) volumes[sym] = vol;
+    if (openI !== -1) { const o = parseFloat(cells[openI].trim()); if (!isNaN(o)) opens[sym] = o; }
+    if (highI !== -1) { const hh = parseFloat(cells[highI].trim()); if (!isNaN(hh)) highs[sym] = hh; }
+    if (lowI !== -1) { const ll = parseFloat(cells[lowI].trim()); if (!isNaN(ll)) lows[sym] = ll; }
     if (prevCloseI !== -1) {
       const prev = parseFloat(cells[prevCloseI].trim());
       if (!isNaN(prev)) prevCloses[sym] = prev;
     }
   }
-  return { closes, volumes, prevCloses, fileDate: isoFromNseDate(fileDate) };
+  return { closes, volumes, prevCloses, opens, highs, lows, fileDate: isoFromNseDate(fileDate) };
 }
 function isoFromNseDate(s) {
   const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(s || '');
@@ -149,7 +154,7 @@ async function fetchBhavcopy(date) {
     if (!parsed || !Object.keys(parsed.closes).length) return { error: 'unexpected response shape' };
     // Holiday guard: NSE serves the previous trading day's file under a holiday's name — never save it as a new day.
     if (parsed.fileDate && parsed.fileDate !== date.toISOString().slice(0, 10)) return { error: `market closed (NSE served the ${parsed.fileDate} file)` };
-    return { date: date.toISOString().slice(0, 10), closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses };
+    return { date: date.toISOString().slice(0, 10), closes: parsed.closes, volumes: parsed.volumes, prevCloses: parsed.prevCloses, opens: parsed.opens, highs: parsed.highs, lows: parsed.lows };
   } catch (e) {
     return { error: e.message || String(e) };
   }
@@ -254,7 +259,8 @@ function applyPriceDay(ph, resp) {
   if (!resp || !resp.closes || !resp.date || (ph.lastDate && resp.date <= ph.lastDate)) return false;
   Object.keys(ph.s).forEach((sym) => {
     const e = ph.s[sym], lastC = e.c[e.c.length - 1], px = resp.closes[sym];
-    if (px == null) { e.c.push(lastC); e.v.push(0); }
+    const hasOhlc = Array.isArray(e.o);   // older stored rows (before the candle upgrade) have no OHLC arrays
+    if (px == null) { e.c.push(lastC); e.v.push(0); if (hasOhlc) { e.o.push(0); e.h.push(0); e.l.push(0); } }
     else {
       const prev = resp.prevCloses ? resp.prevCloses[sym] : null;
       if (prev && lastC && Math.abs(prev / lastC - 1) > 0.0005) {
@@ -263,9 +269,14 @@ function applyPriceDay(ph, resp) {
       }
       e.c.push(px);
       e.v.push(resp.volumes && resp.volumes[sym] != null ? resp.volumes[sym] : 0);
+      if (hasOhlc) {
+        const bp = (val) => (val != null && px) ? Math.round((val / px - 1) * 1e4) : 0;
+        e.o.push(bp(resp.opens && resp.opens[sym])); e.h.push(bp(resp.highs && resp.highs[sym])); e.l.push(bp(resp.lows && resp.lows[sym]));
+      }
     }
     if (e.c.length > PH_DAYS) e.c.shift();
     if (e.v.length > PH_VOL) e.v.shift();
+    if (hasOhlc) { if (e.o.length > PH_DAYS) e.o.shift(); if (e.h.length > PH_DAYS) e.h.shift(); if (e.l.length > PH_DAYS) e.l.shift(); }
   });
   ph.dates.push(resp.date);
   if (ph.dates.length > PH_DAYS) ph.dates.shift();
