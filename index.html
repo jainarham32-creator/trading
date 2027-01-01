@@ -268,6 +268,22 @@
   .scan-new{font-size:10px; font-weight:bold; text-transform:uppercase; letter-spacing:0.4px; color:var(--green); border:1px solid var(--green); border-radius:3px; padding:0 5px; margin-left:6px; vertical-align:middle;}
   .scan-rule{font-size:12px; color:var(--text-dim); line-height:1.45; flex:1;}
   .scan-card-foot{text-align:right; min-height:16px;}
+  .scans-layout{display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:16px; align-items:start;}
+  .scans-aside{position:sticky; top:12px;}
+  @media (max-width:1100px){.scans-layout{grid-template-columns:1fr;} .scans-aside{position:static;}}
+  .sec-block{margin-bottom:14px;}
+  .sec-title{font-size:12px; font-weight:bold; margin-bottom:6px;}
+  .sec-row{padding:5px 6px; border-radius:3px; cursor:pointer; border:1px solid transparent;}
+  .sec-row:hover{background:var(--panel-2);}
+  .sec-row.active{border-color:var(--amber); background:var(--panel-2);}
+  .sec-top{display:flex; justify-content:space-between; gap:8px; font-size:12px;}
+  .sec-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .sec-n{font-weight:bold;}
+  .sec-bar{height:6px; background:var(--panel-2); border-radius:3px; margin-top:3px; overflow:hidden;}
+  .sec-row.active .sec-bar{background:var(--bg);}
+  .sec-bar i{display:block; height:100%; border-radius:3px;}
+  .sec-pct{font-size:10px; color:var(--text-dim); margin-top:2px;}
+  .chip-sector{border-color:var(--amber-dim); color:var(--amber);}
   .scan-chart-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; margin-top:10px;}
   .scan-chart-card{background:var(--panel-2); border:1px solid var(--line); border-radius:4px; padding:8px 8px 6px; cursor:pointer; transition:border-color .15s;}
   .scan-chart-card:hover{border-color:var(--amber-dim);}
@@ -3573,10 +3589,47 @@ function setScanFilter(k, v){
   try { localStorage.setItem('scans_v1', JSON.stringify(scanFilters)); } catch(e){}
   renderScans();
 }
-function scanPass(r){
+function scanPassBase(r){
   if(scanFilters.minRs > 0 && (r.rs==null || r.rs < scanFilters.minRs)) return false;
   if(scanFilters.minTurnover > 0 && (r.turnover==null || r.turnover < scanFilters.minTurnover)) return false;
   return true;
+}
+// Sector = NSE's own industry classification for the stock (from the Nifty Total Market constituent list).
+// The side panel counts use scanPassBase (so the whole picture stays visible); cards/lists also obey the sector filter.
+let scanSector = null;
+function scanPass(r){ return scanPassBase(r) && (!scanSector || scanIndustry[r.sym] === scanSector); }
+function setScanSector(ind){ scanSector = (scanSector === ind) ? null : ind; scanChartsShown = 36; renderScans(); if(scanOpen) fetchScanMcaps(); }
+// Top sectors by number of distinct stocks matching at least one of the given scans
+function scanSectorRows(ids){
+  const uni = {}; Object.keys(priceHistory.s).forEach(sym=>{ const ind = scanIndustry[sym]; if(ind) uni[ind] = (uni[ind]||0) + 1; });
+  const by = {};
+  ids.forEach(id=> scanResults[id].filter(scanPassBase).forEach(r=>{ const ind = scanIndustry[r.sym] || 'Unclassified'; (by[ind] = by[ind] || new Set()).add(r.sym); }));
+  return Object.keys(by).map(ind=>({ ind, n: by[ind].size, pct: uni[ind] ? by[ind].size / uni[ind] * 100 : null }))
+    .sort((a,b)=> b.n - a.n || (b.pct||0) - (a.pct||0)).slice(0, 5);
+}
+function scanSectorBlock(title, ids, tone){
+  const rows = scanSectorRows(ids);
+  const max = rows.length ? rows[0].n : 1;
+  const col = tone === 'Bearish' ? 'var(--red)' : 'var(--green)';
+  return `<div class="sec-block"><div class="sec-title">${escapeHtml(title)}</div>` + (rows.length ? rows.map(r=>`
+    <div class="sec-row${scanSector===r.ind?' active':''}" onclick="setScanSector('${escapeHtml(r.ind).replace(/'/g,"\\'")}')" title="Click to filter every scan to this sector">
+      <div class="sec-top"><span class="sec-name">${escapeHtml(r.ind)}</span><span class="sec-n">${r.n}</span></div>
+      <div class="sec-bar"><i style="width:${Math.max(4, r.n/max*100)}%; background:${col}"></i></div>
+      ${r.pct!=null ? `<div class="sec-pct">${r.pct.toFixed(0)}% of the sector's scanned stocks</div>` : ''}
+    </div>`).join('') : '<div class="save-note">No matches with the current filters.</div>') + '</div>';
+}
+function scanSectorPanel(){
+  if(!Object.keys(scanIndustry).length) return '<div class="panel"><h2>Sectors</h2><div class="save-note">Loading sector classification…</div></div>';
+  let body;
+  if(scanOpen){
+    const sc = SCANS.find(x=>x.id===scanOpen);
+    body = scanSectorBlock(`${sc.name} — by sector`, [scanOpen], sc.bias);
+  } else {
+    body = scanSectorBlock('Bullish setups — top sectors', SCANS.filter(x=>x.bias==='Bullish').map(x=>x.id), 'Bullish') +
+           scanSectorBlock('Bearish setups — top sectors', SCANS.filter(x=>x.bias==='Bearish').map(x=>x.id), 'Bearish');
+  }
+  return `<div class="panel"><h2>Where the setups are</h2>${body}
+    <div class="save-note">Count = distinct stocks matching ${scanOpen ? 'this scan' : 'at least one scan of that bias'}. Sector = NSE's industry classification. Click a sector to filter.</div></div>`;
 }
 function openScan(id){ scanOpen = id; scanSortState = { by:'rs', dir:'desc' }; renderScans(); fetchScanMcaps(); window.scrollTo(0,0); }
 function closeScan(){ scanOpen = null; renderScans(); }
@@ -3605,9 +3658,11 @@ function renderScans(){
       <div class="scans-filters">
         <label>Min RS <input type="number" value="${scanFilters.minRs}" min="0" max="99" onchange="setScanFilter('minRs', parseFloat(this.value))"></label>
         <label>Min avg turnover ₹ Cr <input type="number" value="${scanFilters.minTurnover}" min="0" step="0.5" onchange="setScanFilter('minTurnover', parseFloat(this.value))"></label>
+        ${scanSector ? `<span class="chip">Sector: ${escapeHtml(scanSector)} <a onclick="setScanSector('${escapeHtml(scanSector).replace(/'/g,"\\'")}')" title="Clear sector filter">×</a></span>` : ''}
       </div>
     </div>`;
-  if(scanOpen){ root.innerHTML = head + renderScanDetail(); return; }
+  const wrap = main => `<div class="scans-layout"><div class="scans-main">${main}</div><aside class="scans-aside">${scanSectorPanel()}</aside></div>`;
+  if(scanOpen){ root.innerHTML = head + wrap(renderScanDetail()); return; }
   const cards = SCANS.filter(s => scanCat==='All' || s.cat===scanCat).map(s=>{
     const rows = scanResults[s.id].filter(scanPass);
     const nNew = rows.filter(r=>r.isNew).length;
@@ -3618,10 +3673,10 @@ function renderScans(){
       <div class="scan-card-foot">${tipIcon('scan:'+s.id)}</div>
     </div>`;
   }).join('');
-  root.innerHTML = head + `
+  root.innerHTML = head + wrap(`
     <div class="scan-cats">${SCAN_CATEGORIES.map(c=>`<button class="${scanCat===c?'active':''}" onclick="setScanCat('${c}')">${c}</button>`).join('')}</div>
     <div class="scan-grid">${cards}</div>
-    <div class="save-note" style="margin-top:14px;">Scans re-run on the latest stored day every time you open this tab; the stored history is extended daily after the market closes. "new" = matches today but did not match yesterday. The scan rules are measured on closing prices; charts show full candles. Candlestick-pattern and triangle scans are not included yet.</div>`;
+    <div class="save-note" style="margin-top:14px;">Scans re-run on the latest stored day every time you open this tab; the stored history is extended daily after the market closes. "new" = matches today but did not match yesterday. The scan rules are measured on closing prices; charts are lines on closes; candles are in the TradingView tab of each chart.</div>`);
 }
 let scanLastList = [];
 let scanViewMode = 'charts';        // 'list' | 'charts'
@@ -3828,13 +3883,13 @@ function scanVolRatio(e){
 }
 function scanChartCardHtml(r, idx){
   const e = priceHistory.s[r.sym];
-  const { svg } = scanChartSvg(r.sym, e, r.viz, { w: 300, h: 170, mini: true, vol: true, style: 'candle' });
+  const { svg } = scanChartSvg(r.sym, e, r.viz, { w: 300, h: 170, mini: true, vol: true, style: 'line' });
   const chg = e.c.length > 1 ? (e.c[e.c.length-1] / e.c[e.c.length-2] - 1) * 100 : null;
   const vr = scanVolRatio(e);
   return `<div class="scan-chart-card" onclick="openScanChart(${idx})">
     <div class="scc-head"><span class="scc-sym">${escapeHtml(r.sym)}${r.isNew ? ' <span class="scan-new">NEW</span>' : ''}${vr!=null && vr>=1.5 ? ` <span class="vol-badge" title="Today's volume vs its 50-session average">VOL ${vr.toFixed(1)}×</span>` : ''}</span>
       <span class="scc-px">${fx(r.close)} <span class="${chg==null?'':(chg>=0?'pos':'neg')}">${chg==null?'':(chg>=0?'+':'')+chg.toFixed(1)+'%'}</span></span></div>
-    <div class="scc-name">${escapeHtml(r.name || '')}</div>
+    <div class="scc-name">${escapeHtml(r.name || '')}${r.industry ? ' · <b>' + escapeHtml(r.industry) + '</b>' : ''}</div>
     ${svg}
     <div class="scc-why">${escapeHtml(r.detail)}</div>
   </div>`;
@@ -3862,7 +3917,7 @@ function ensureScanChartModal(){
   return m;
 }
 let scanChartTab = 'pattern';   // 'pattern' | 'tv'
-let scanChartStyle = 'candle';  // 'candle' | 'line'
+let scanChartStyle = 'line';    // 'line' (default — the clean pattern view) | 'candle' (optional toggle; real candles live in the TradingView tab)
 function setScanChartStyle(v){ scanChartStyle = v; renderScanChartModal(); }
 function setScanChartTab(t){ scanChartTab = t; renderScanChartModal(); }
 function renderScanChartModal(){
@@ -3875,12 +3930,13 @@ function renderScanChartModal(){
   const tvEmbed = 'BSE:' + r.sym.replace(/[&-]/g, '_');        // TradingView's free embed does not serve NSE stocks, but does serve the BSE listing
   const hi52 = Math.max.apply(null, e.c), vr = scanVolRatio(e);
   const chips = [
+    r.industry ? `Sector: ${r.industry}` : null,
     r.rs != null ? `RS ${r.rs}` : null,
     r.crore != null ? formatCrore(r.crore) : null,
     r.turnover != null ? `Turnover ₹${r.turnover.toFixed(1)} Cr/day` : null,
     `${fp((1 - r.close/hi52)*100)} below 52-wk high`,
     vr != null ? `Volume today ${vr.toFixed(1)}× avg` : null
-  ].filter(Boolean).map((t,i)=>`<span class="chip${t.startsWith('Volume') && vr>=1.5 ? ' chip-hot' : ''}">${escapeHtml(t)}</span>`).join('');
+  ].filter(Boolean).map((t,i)=>`<span class="chip${t.startsWith('Volume') && vr>=1.5 ? ' chip-hot' : ''}${t.startsWith('Sector') ? ' chip-sector' : ''}">${escapeHtml(t)}</span>`).join('');
   const bar = (label, v) => `<button class="${scanChartBars===v?'active':''}" onclick="setScanChartBars(${v})">${label}</button>`;
   let body = '', chart = null;
   if(scanChartTab === 'tv'){
@@ -3893,7 +3949,7 @@ function renderScanChartModal(){
         ${canCandle ? `<span style="margin-left:12px;">Style:</span><button class="${scanChartStyle==='candle'?'active':''}" onclick="setScanChartStyle('candle')">Candles</button><button class="${scanChartStyle==='line'?'active':''}" onclick="setScanChartStyle('line')">Line</button>` : ''}
         ${(canCandle && scanChartStyle==='candle') ? '' : '<span class="lg"><i style="background:var(--text)"></i>Close</span>'}${smaLegend}</div>
       <div id="scan-chart-host">${chart.svg}</div>
-      <div class="save-note">Candles are drawn from NSE's daily open/high/low/close (adjusted for splits/bonuses/dividends). The scan rules themselves are measured on closing prices, so pattern boxes and levels sit on closes. Hover for values · ← → to step through matches.</div>`;
+      <div class="save-note">${scanChartStyle==='candle' ? 'Candles are drawn from NSE\'s daily open/high/low/close (adjusted for splits/bonuses/dividends). ' : 'Line = closing prices (adjusted for splits/bonuses/dividends), the series the scan was run on. '}Pattern boxes and levels sit on closes. For full candlesticks open the <b>Candles · TradingView</b> tab. Hover for values · ← → to step through matches.</div>`;
   }
   m.innerHTML = `<div class="scan-modal-panel">
     <div class="scan-modal-top">
