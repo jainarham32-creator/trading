@@ -277,7 +277,7 @@
   .scc-name{font-size:11px; color:var(--text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:2px;}
   .scc-why{font-size:11px; color:var(--text-dim); line-height:1.35; margin-top:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
   .scan-modal-backdrop{display:none; position:fixed; inset:0; z-index:900; background:rgba(0,0,0,0.6); align-items:flex-start; justify-content:center; overflow-y:auto; padding:24px 12px;}
-  .scan-modal-panel{background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:16px; width:100%; max-width:1000px;}
+  .scan-modal-panel{background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:16px; width:100%; max-width:1100px;}
   .scan-modal-top{display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;}
   .scan-modal-actions{display:flex; gap:6px; align-items:center; flex-wrap:wrap;}
   .scan-modal-actions button{margin:0;}
@@ -288,6 +288,13 @@
   .scan-chart-ctl button{margin:0; background:transparent; color:var(--text-dim); border:1px solid var(--line); padding:3px 10px; font-size:11px;}
   .scan-chart-ctl button.active{background:var(--amber); color:#161408; border-color:var(--amber);}
   .scan-chart-ctl .lg{display:inline-flex; align-items:center; gap:5px; margin-left:8px;}
+  .vol-badge{font-size:9px; font-weight:bold; letter-spacing:0.3px; color:#161408; background:var(--amber); border-radius:3px; padding:0 5px; margin-left:4px; vertical-align:middle;}
+  .scan-chips{margin:8px 0 2px;}
+  .chip-hot{border-color:var(--amber); color:var(--amber); font-weight:bold;}
+  .scan-tabs{display:flex; gap:0; margin:10px 0 0; border-bottom:1px solid var(--line);}
+  .scan-tabs button{margin:0; background:transparent; color:var(--text-dim); border:none; border-bottom:2px solid transparent; border-radius:0; padding:8px 16px; font-size:12px;}
+  .scan-tabs button.active{color:var(--amber); border-bottom-color:var(--amber);}
+  .tv-scan-host{height:600px; margin-top:8px; border:1px solid var(--line);}
   .scan-chart-ctl .lg i{display:inline-block; width:14px; height:3px; border-radius:2px;}
   .study-section{font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--amber-dim); margin-bottom:4px;}
   .study-row{display:flex; align-items:center; gap:8px; margin:8px 0; font-size:13px; flex-wrap:wrap;}
@@ -3080,22 +3087,22 @@ async function afterBreadthUpdate(){
 // stored, so every "high", "low", "depth" and "base" here is measured on closing prices, and the
 // candlestick scans (which need OHLC) are deliberately not included.
 const SCAN_CONFIG = {
-  stage2:    { nearHighPct: 25 },
+  stage2:    { nearHighPct: 25, above52LowPct: 30, risingOver: 21 },
   golden:    { lookback: 3 },
   breakout:  { lookback: 3, minAgeSessions: 21, minHistory: 120 },
   tightHigh: { minWeeks: 2, maxWeeks: 8, withinPct: 8, nearHighPct: 5 },
-  pullback:  { risePct: 6, lookbackSessions: 30, risingOver: 10, bandPct: 2 },
+  pullback:  { risePct: 6, lookbackSessions: 30, risingOver: 25, risingMinPct: 2, belowPct: 1, abovePct: 4 },
   reclaim:   { lookback: 3, belowSessions: 20 },
-  threeWT:   { gapSessions: 5, tolPct: 1.5, nearHighPct: 5, risePct: 25, riseLookback: 120 },
-  flatBase:  { minWeeks: 5, maxWeeks: 13, maxDepthPct: 15, runPct: 20, runLookback: 120, baseHighNearPct: 10 },
-  vcp:       { window: 130, riseLookback: 126, risePct: 20, swingPct: 3, minContractions: 2, maxContractions: 4, lastMaxDepthPct: 10, pivotWithinPct: 3, minBaseSessions: 8, maxBelowPeakPct: 15 },
-  htf:       { window: 60, withinSessions: 40, doubleRatio: 1.9, holdPct: 25, minFlagSessions: 3 },
-  bullFlag:  { peakWindow: 30, poleSessions: 25, runPct: 15, minFlag: 3, maxFlag: 20, maxGiveBackFrac: 0.5, channelPct: 10 },
-  darvas:    { window: 60, minHold: 3, maxDepthPct: 20 },
-  stage4:    { supportSessions: 63, lookback: 6, fallingOver: 10 }
+  threeWT:   { gapSessions: 5, tolPct: 1.5, nearHighPct: 5, risePct: 25, riseLookback: 120, highWindow: 126 },
+  flatBase:  { minWeeks: 5, maxWeeks: 13, maxDepthPct: 15, runPct: 20, runLookback: 126, highWindow: 126, startNearHighPct: 3 },
+  vcp:       { window: 130, riseLookback: 126, risePct: 20, swingPct: 3, resistTolPct: 3, minContractions: 2, maxContractions: 4, lastMaxDepthPct: 10, pivotWithinPct: 3, minBaseSessions: 10 },
+  htf:       { highWindow: 126, withinSessions: 40, doubleRatio: 1.9, holdPct: 25, minFlagSessions: 10, maxFlagSessions: 30 },
+  bullFlag:  { peakWindow: 30, poleSessions: 25, runPct: 15, minFlag: 3, maxFlag: 20, maxGiveBackFrac: 0.5, channelPct: 10, maxDriftPctPerSession: 0.1 },
+  darvas:    { window: 60, minHold: 3 },
+  stage4:    { supportSessions: 63, lookback: 6, fallingOver: 10, nearHighPct: 15, nearHighWithin: 63 }
 };
 const SC = SCAN_CONFIG;
-const SCAN_HISTORY_DAYS = 252, SCAN_VOLUME_DAYS = 50;
+const SCAN_HISTORY_DAYS = 252, SCAN_VOLUME_DAYS = 252;
 const SCAN_UNIVERSE_LABEL = 'Nifty 750';
 
 // ----- small helpers -----
@@ -3114,14 +3121,16 @@ function scanCtx(e, ps, n){
   };
 }
 
-// VCP: from the highest close of the last ~6 months (after a ≥20% rise), a zigzag with a 3% swing
-// threshold lists the pullbacks that follow; a VCP needs 2–4 of them, each shallower than the last,
-// the final one under 10% deep.
+// VCP (StockScans' definition): after a rise of 20%+ over the six months into the base, two to four pullbacks
+// FROM THE SAME RESISTANCE, each shallower than the last, the latest no deeper than 10%; the base starts at the
+// high of that rise, never under an older, higher one. Pullbacks from one resistance that keep shrinking mean
+// the lows keep rising — so this also requires every pullback low to be higher than the one before.
+// Pullbacks are found with a 3% swing zigzag on the closes that follow the peak.
 function vcpAnalyze(x){
   const V = SC.vcp, n = x.n, c = x.c;
   if(n < V.window + 20) return null;
-  const pk = x.hiOf(n - V.window, n - 1);
-  const p = pk.i;
+  const pk = x.hiOf(n - V.window, n - 1), p = pk.i;
+  if(pk.v < x.hiOf(n - 252, n - 1).v) return null;               // never under an older, higher high
   if(n - 1 - p < V.minBaseSessions) return null;
   const pre = x.loOf(p - V.riseLookback, p);
   const rise = (pk.v / pre.v - 1) * 100;
@@ -3139,37 +3148,42 @@ function vcpAnalyze(x){
       else if(z <= hi*(1-R)){ Hs.push(hi); Hi.push(hiI); seekingLow = true; lo = z; loI = i; }
     }
   }
-  if(seekingLow && lo <= Hs[Hs.length-1]*(1-R)){ Ls.push(lo); Li.push(loI); }   // pullback still in progress counts
+  if(seekingLow && lo <= Hs[Hs.length-1]*(1-R)){ Ls.push(lo); Li.push(loI); }     // a pullback still in progress counts
   const K = Ls.length;
   if(K < V.minContractions || K > V.maxContractions) return null;
+  for(let k=0; k<K; k++) if(Hs[k] < pk.v*(1 - V.resistTolPct/100)) return null;   // every pullback starts from the same resistance
   const depths = Ls.map((l, k) => (1 - l / Hs[k]) * 100);
-  for(let k=1; k<K; k++) if(!(depths[k] < depths[k-1])) return null;     // each pullback shallower than the one before
+  for(let k=1; k<K; k++){
+    if(!(depths[k] < depths[k-1])) return null;                                   // each pullback shallower than the last
+    if(!(Ls[k] > Ls[k-1])) return null;                                           // ...and a higher low
+  }
   if(!(depths[K-1] < V.lastMaxDepthPct)) return null;
-  // a coil, not a slide: the latest close must still be near the top of the pattern
-  if(c[n-1] < pk.v*(1 - V.maxBelowPeakPct/100)) return null;
-  // continuation patterns only make sense inside an existing uptrend
-  if(!(c[n-1] > x.sma(200, n-1))) return null;
-  const items = [{ k:'mark', i:p, y:pk.v, label:'Peak ' + fx(pk.v), tone:'amber' }];
-  for(let k=0; k<K; k++) items.push({ k:'zone', a:Hi[k], b:(k+1<K ? Hi[k+1] : n-1), lo:Ls[k], hi:Hs[k], label:fp(depths[k]), tone:'blue' });
+  const items = [{ k:'mark', i:p, y:pk.v, label:'Peak ' + fx(pk.v), tone:'amber' },
+                 { k:'hline', a:p, b:n-1, y:pk.v, label:'', dashed:true, tone:'amber' }];
+  for(let k=0; k<K; k++){
+    items.push({ k:'zone', a:Hi[k], b:(k+1<K ? Hi[k+1] : n-1), lo:Ls[k], hi:Hs[k], label:fp(depths[k]), tone:'blue' });
+    items.push({ k:'mark', i:Li[k], y:Ls[k], label:'', tone:'blue' });
+  }
   items.push({ k:'hline', a:Hi[K-1], b:n-1, y:Hs[K-1], label:'Pivot ' + fx(Hs[K-1]), dashed:true, tone:'green' });
   return { depths, K, rise, lastHigh: Hs[K-1], viz: { sma:[50,200], items } };
 }
 
 // ----- the scans -----
-// min = fewest stored closes the scan can be evaluated on.
+// Definitions follow StockScans' published wording for each pattern. min = fewest stored closes needed.
 const SCANS = [
-  { id:'stage2', name:'Stage 2 Uptrend (Trend Template)', cat:'Breakouts and Trend', bias:'Bullish', min:205,
-    rule: () => `Price over the 50, 150 and 200-day averages in that order, within ${SC.stage2.nearHighPct}% of the 52-week high.`,
-    how: () => 'Simple moving averages of the closes. 52-week high = highest close of the last 252 sessions.',
+  { id:'stage2', name:'Stage 2 Uptrend (Trend Template)', cat:'Breakouts and Trend', bias:'Bullish', min:225,
+    rule: () => `Minervini's trend template: price above the 50, 150 and 200-day averages in that order, the 200-day rising, ${SC.stage2.above52LowPct}% off the 52-week low and within ${SC.stage2.nearHighPct}% of the high.`,
+    how: () => `Simple moving averages of the closes: close > 50 DMA > 150 DMA > 200 DMA; the 200 DMA higher than ${SC.stage2.risingOver} sessions (one month) ago; close at least ${SC.stage2.above52LowPct}% above the lowest close of the year and within ${SC.stage2.nearHighPct}% of the highest.`,
     test(x){
       const n = x.n, last = x.c[n-1];
-      const s50 = x.sma(50,n-1), s150 = x.sma(150,n-1), s200 = x.sma(200,n-1);
-      const hi = x.hiOf(n-252, n-1).v;
-      if(!(last > s50 && s50 > s150 && s150 > s200 && last >= hi*(1 - SC.stage2.nearHighPct/100))) return null;
-      return { detail: `Close ${fx(last)} > 50 DMA ${fx(s50)} > 150 DMA ${fx(s150)} > 200 DMA ${fx(s200)}; ${fp((1-last/hi)*100)} below the 52-wk high`, viz: { sma:[50,150,200], items:[{ k:'hline', a:Math.max(0,n-120), b:n-1, y:hi, label:'52-wk high', dashed:true, tone:'amber' }] } };
+      const s50 = x.sma(50,n-1), s150 = x.sma(150,n-1), s200 = x.sma(200,n-1), s200p = x.sma(200,n-1-SC.stage2.risingOver);
+      const hi = x.hiOf(n-252, n-1).v, lo = x.loOf(n-252, n-1).v;
+      if(!(last > s50 && s50 > s150 && s150 > s200 && s200 > s200p)) return null;
+      if(last < lo*(1 + SC.stage2.above52LowPct/100) || last < hi*(1 - SC.stage2.nearHighPct/100)) return null;
+      return { detail: `Close ${fx(last)} > 50 DMA ${fx(s50)} > 150 DMA ${fx(s150)} > 200 DMA ${fx(s200)} (rising); ${fp((last/lo-1)*100)} above the 52-wk low, ${fp((1-last/hi)*100)} below the 52-wk high`, viz: { sma:[50,150,200], items:[{ k:'hline', a:Math.max(0,n-120), b:n-1, y:hi, label:'52-wk high', dashed:true, tone:'amber' }] } };
     } },
   { id:'golden', name:'Golden Crossover (Golden Cross)', cat:'Breakouts and Trend', bias:'Bullish', min:206,
-    rule: () => `The 50-day average crossed above the 200-day in the last ${SC.golden.lookback} sessions.`,
+    rule: () => `The 50-day average has crossed above the 200-day average within the last ${SC.golden.lookback} sessions.`,
     how: () => 'Simple 50- and 200-day averages of the closes; it must also still be above today.',
     test(x){
       const n = x.n;
@@ -3181,53 +3195,52 @@ const SCANS = [
       return null;
     } },
   { id:'breakout52', name:'52-Week High Breakout', cat:'Breakouts and Trend', bias:'Bullish', min:130,
-    rule: () => `Closed above a 52-week high that had stood a month or more, in the last ${SC.breakout.lookback} sessions.`,
-    how: () => `A close above the highest close of the prior 251 sessions, where that high was set at least ${SC.breakout.minAgeSessions} sessions (about a month) earlier.`,
+    rule: () => `The close cleared the 52-week high, a level that had stood for at least a month, within the last ${SC.breakout.lookback} sessions and still holds above it.`,
+    how: () => `A close above the highest close of the prior 251 sessions, where that high was set at least ${SC.breakout.minAgeSessions} sessions (about a month) earlier, within the last ${SC.breakout.lookback} sessions — and today's close is still above that level.`,
     test(x){
       const n = x.n;
       for(let d=0; d<SC.breakout.lookback; d++){
         const i = n-1-d, start = Math.max(0, i-251);
         if(i - start < SC.breakout.minHistory) continue;
         const pr = x.hiOf(start, i-1);
-        if(x.c[i] > pr.v && (i - pr.i) >= SC.breakout.minAgeSessions)
-          return { detail: `Closed ${fx(x.c[i])} above the 52-wk high ${fx(pr.v)} (set ${i-pr.i} sessions earlier) ${scanWhen(d)}`, viz: { sma:[], items:[{ k:'hline', a:pr.i, b:n-1, y:pr.v, label:'52-wk high ' + fx(pr.v), dashed:true, tone:'amber' }, { k:'mark', i:pr.i, y:pr.v, label:'High set', tone:'amber' }, { k:'mark', i, y:x.c[i], label:'Breakout', tone:'green' }] } };
+        if(x.c[i] > pr.v && (i - pr.i) >= SC.breakout.minAgeSessions && x.c[n-1] > pr.v)
+          return { detail: `Closed ${fx(x.c[i])} above the 52-wk high ${fx(pr.v)} (set ${i-pr.i} sessions earlier) ${scanWhen(d)}; now ${fx(x.c[n-1])}`, viz: { sma:[50], items:[{ k:'hline', a:pr.i, b:n-1, y:pr.v, label:'52-wk high ' + fx(pr.v), dashed:true, tone:'amber' }, { k:'mark', i:pr.i, y:pr.v, label:'High set', tone:'amber' }, { k:'mark', i, y:x.c[i], label:'Breakout', tone:'green' }] } };
       }
       return null;
     } },
   { id:'tightHigh', name:'Tight Near 52-Week High', cat:'Breakouts and Trend', bias:'Bullish', min:60,
-    rule: () => `${SC.tightHigh.minWeeks} to ${SC.tightHigh.maxWeeks} weeks trading within ${SC.tightHigh.withinPct}% of their own high, that high within ${SC.tightHigh.nearHighPct}% of the 52-week high.`,
-    how: () => 'Looks back 2, 3 … 8 weeks (5 sessions each); the longest window where every close is within 8% of that window\'s highest close, and that high is within 5% of the 52-week high, is reported.',
+    rule: () => `The latest ${SC.tightHigh.minWeeks*5} sessions or more, ${SC.tightHigh.maxWeeks} weeks at most, all trade within ${SC.tightHigh.withinPct}% of their own high. That high is within ${SC.tightHigh.nearHighPct}% of the 52-week high, and the latest close holds the upper half of the range.`,
+    how: () => `Windows of 2–8 weeks (5 sessions each); the longest one where every close is within ${SC.tightHigh.withinPct}% of the window's highest close, that high is within ${SC.tightHigh.nearHighPct}% of the 52-week high, and today's close is in the upper half of the window's range.`,
     test(x){
-      const n = x.n, hi52 = x.hiOf(n-252, n-1).v;
+      const n = x.n, hi52 = x.hiOf(n-252, n-1).v, last = x.c[n-1];
       let best = 0, bh = 0, br = 0, bl = 0;
       for(let w=SC.tightHigh.minWeeks*5; w<=SC.tightHigh.maxWeeks*5; w+=5){
         if(n < w+1) break;
         const h = x.hiOf(n-w, n-1), l = x.loOf(n-w, n-1);
-        if(l.v >= h.v*(1 - SC.tightHigh.withinPct/100) && h.v >= hi52*(1 - SC.tightHigh.nearHighPct/100)){ best = w; bh = h.v; br = (1 - l.v/h.v)*100; bl = l.v; }
+        if(l.v >= h.v*(1 - SC.tightHigh.withinPct/100) && h.v >= hi52*(1 - SC.tightHigh.nearHighPct/100) && last >= (h.v + l.v)/2){ best = w; bh = h.v; br = (1 - l.v/h.v)*100; bl = l.v; }
       }
       if(!best) return null;
-      return { detail: `${best/5} weeks within ${fp(br)} of its own high (${fx(bh)}); that high is ${fp((1-bh/hi52)*100)} below the 52-wk high`, viz: { sma:[50], items:[{ k:'zone', a:n-best, b:n-1, lo:bl, hi:bh, label:(best/5) + '-wk tight', tone:'blue' }, { k:'hline', a:Math.max(0,n-120), b:n-1, y:hi52, label:'52-wk high', dashed:true, tone:'amber' }] } };
+      return { detail: `${best/5} weeks within ${fp(br)} of its own high (${fx(bh)}); that high is ${fp((1-bh/hi52)*100)} below the 52-wk high; close in the upper half of the range`, viz: { sma:[50], items:[{ k:'zone', a:n-best, b:n-1, lo:bl, hi:bh, label:(best/5) + '-wk tight', tone:'blue' }, { k:'hline', a:Math.max(0,n-120), b:n-1, y:hi52, label:'52-wk high', dashed:true, tone:'amber' }] } };
     } },
   { id:'pullback50', name:'Pullback to 50 DMA', cat:'Breakouts and Trend', bias:'Bullish', min:215,
-    rule: () => `An uptrend testing its rising 50-day average, after running ${SC.pullback.risePct}% above it.`,
-    how: () => `50 DMA above the 200 DMA and higher than ${SC.pullback.risingOver} sessions ago; today's close within ${SC.pullback.bandPct}% of the 50 DMA; at some point in the last ${SC.pullback.lookbackSessions} sessions the close was at least ${SC.pullback.risePct}% above it.`,
+    rule: () => `An uptrend that ran ${SC.pullback.risePct}% clear of its 50-day average, which has risen ${SC.pullback.risingMinPct}% or more in five weeks, and has come back to test it, closing within ${SC.pullback.belowPct}% below to ${SC.pullback.abovePct}% above the average.`,
+    how: () => `50 DMA above the 200 DMA and up at least ${SC.pullback.risingMinPct}% over the last ${SC.pullback.risingOver} sessions; at some point in the last ${SC.pullback.lookbackSessions} sessions the close was at least ${SC.pullback.risePct}% above it; today's close is between ${SC.pullback.belowPct}% below and ${SC.pullback.abovePct}% above the 50 DMA.`,
     test(x){
       const n = x.n, c = x.c, last = c[n-1];
       const s50 = x.sma(50,n-1), s50p = x.sma(50,n-1-SC.pullback.risingOver), s200 = x.sma(200,n-1);
-      if(!(s50 > s200 && s50 > s50p)) return null;
+      if(!(s50 > s200 && s50 >= s50p*(1 + SC.pullback.risingMinPct/100))) return null;
       const dist = (last/s50 - 1)*100;
-      if(Math.abs(dist) > SC.pullback.bandPct) return null;
+      if(dist < -SC.pullback.belowPct || dist > SC.pullback.abovePct) return null;
       let ext = -Infinity, extI = n-1;
       for(let i=n-SC.pullback.lookbackSessions; i<n; i++){ const s = x.sma(50,i); if(s && (c[i]/s - 1)*100 > ext){ ext = (c[i]/s - 1)*100; extI = i; } }
       if(ext < SC.pullback.risePct) return null;
-      return { detail: `Close ${fx(last)} is ${fp(dist)} from its rising 50 DMA (${fx(s50)}); it ran ${fp(ext)} above it in the last ${SC.pullback.lookbackSessions} sessions`, viz: { sma:[50,200], items:[{ k:'mark', i:extI, y:c[extI], label:'+' + fp(ext) + ' above 50 DMA', tone:'amber' }, { k:'mark', i:n-1, y:last, label:'Testing 50 DMA', tone:'green' }] } };
+      return { detail: `Close ${fx(last)} is ${fp(dist)} from its rising 50 DMA (${fx(s50)}, +${fp((s50/s50p-1)*100)} in ${SC.pullback.risingOver} sessions); it ran ${fp(ext)} above it in the last ${SC.pullback.lookbackSessions} sessions`, viz: { sma:[50,200], items:[{ k:'mark', i:extI, y:c[extI], label:'+' + fp(ext) + ' above 50 DMA', tone:'amber' }, { k:'mark', i:n-1, y:last, label:'Testing 50 DMA', tone:'green' }] } };
     } },
   { id:'reclaim200', name:'200 DMA Reclaim', cat:'Breakouts and Trend', bias:'Bullish', min:226,
-    rule: () => `Back above the 200-day average in the last ${SC.reclaim.lookback} sessions, after ${SC.reclaim.belowSessions} below.`,
-    how: () => `A close above the 200 DMA that was preceded by ${SC.reclaim.belowSessions} straight sessions closing below it; still above today.`,
+    rule: () => `The first close back above the 200-day average in the last ${SC.reclaim.lookback} sessions, after ${SC.reclaim.belowSessions} closes below it.`,
+    how: () => `A close above the 200 DMA that was preceded by ${SC.reclaim.belowSessions} straight sessions closing below it, within the last ${SC.reclaim.lookback} sessions.`,
     test(x){
       const n = x.n, c = x.c;
-      if(c[n-1] <= x.sma(200,n-1)) return null;
       for(let d=0; d<SC.reclaim.lookback; d++){
         const i = n-1-d, s = x.sma(200,i);
         if(c[i] <= s) continue;
@@ -3238,74 +3251,73 @@ const SCANS = [
       return null;
     } },
   { id:'threeWT', name:'Three Weeks Tight (3WT)', cat:'Bases and Continuation', bias:'Bullish', min:150,
-    rule: () => `Three closes ${SC.threeWT.gapSessions} sessions apart, each within ${SC.threeWT.tolPct}% of the last, near the high after a ${SC.threeWT.risePct}% rise.`,
-    how: () => `Closes today, 5 and 10 sessions ago; consecutive ones within ${SC.threeWT.tolPct}%; today within ${SC.threeWT.nearHighPct}% of the 52-week high; the close 10 sessions ago at least ${SC.threeWT.risePct}% above the lowest close of the ${SC.threeWT.riseLookback} sessions before it.`,
+    rule: () => `Three closes ${SC.threeWT.gapSessions} sessions apart, each within ${SC.threeWT.tolPct}% of the one before, within ${SC.threeWT.nearHighPct}% of the six-month high after a rise of ${SC.threeWT.risePct}% or more.`,
+    how: () => `Closes today, 5 and 10 sessions ago; consecutive ones within ${SC.threeWT.tolPct}%; today within ${SC.threeWT.nearHighPct}% of the highest close of the last ${SC.threeWT.highWindow} sessions (six months); the close 10 sessions ago at least ${SC.threeWT.risePct}% above the lowest close of the ${SC.threeWT.riseLookback} sessions before it.`,
     test(x){
       const n = x.n, c = x.c, g = SC.threeWT.gapSessions;
       const a = c[n-1], b = c[n-1-g], e = c[n-1-2*g], tol = SC.threeWT.tolPct/100;
       if(Math.abs(a/b - 1) > tol || Math.abs(b/e - 1) > tol) return null;
-      const hi = x.hiOf(n-252, n-1).v;
+      const hi = x.hiOf(n - SC.threeWT.highWindow, n-1).v;
       if(a < hi*(1 - SC.threeWT.nearHighPct/100)) return null;
       const lo = x.loOf(n-1-2*g - SC.threeWT.riseLookback, n-1-2*g);
       const rise = (e/lo.v - 1)*100;
       if(rise < SC.threeWT.risePct) return null;
-      return { detail: `Closes ${fx(e)} → ${fx(b)} → ${fx(a)} (5 sessions apart) after a ${fp(rise)} rise; ${fp((1-a/hi)*100)} below the 52-wk high`, viz: { sma:[50], items:[{ k:'zone', a:n-1-2*g, b:n-1, lo:Math.min(a,b,e), hi:Math.max(a,b,e), label:'3 weeks tight', tone:'blue' }, { k:'mark', i:n-1-2*g, y:e, label:'', tone:'blue' }, { k:'mark', i:n-1-g, y:b, label:'', tone:'blue' }, { k:'mark', i:n-1, y:a, label:'', tone:'blue' }, { k:'hline', a:Math.max(0,n-120), b:n-1, y:hi, label:'52-wk high', dashed:true, tone:'amber' }] } };
+      return { detail: `Closes ${fx(e)} → ${fx(b)} → ${fx(a)} (5 sessions apart) after a ${fp(rise)} rise; ${fp((1-a/hi)*100)} below the 6-month high`, viz: { sma:[50], items:[{ k:'zone', a:n-1-2*g, b:n-1, lo:Math.min(a,b,e), hi:Math.max(a,b,e), label:'3 weeks tight', tone:'blue' }, { k:'mark', i:n-1-2*g, y:e, label:'', tone:'blue' }, { k:'mark', i:n-1-g, y:b, label:'', tone:'blue' }, { k:'mark', i:n-1, y:a, label:'', tone:'blue' }, { k:'hline', a:Math.max(0,n-120), b:n-1, y:hi, label:'6-month high', dashed:true, tone:'amber' }] } };
     } },
-  { id:'flatBase', name:'Flat Base', cat:'Bases and Continuation', bias:'Bullish', min:205,
-    rule: () => `${SC.flatBase.minWeeks} to ${SC.flatBase.maxWeeks} weeks sideways, no deeper than ${SC.flatBase.maxDepthPct}%, after a ${SC.flatBase.runPct}% run.`,
-    how: () => `The longest window of ${SC.flatBase.minWeeks}–${SC.flatBase.maxWeeks} weeks whose lowest close is within ${SC.flatBase.maxDepthPct}% of its highest close, entered after a run: the close on the day the base began is at least ${SC.flatBase.runPct}% above the lowest close of the ${SC.flatBase.runLookback} sessions before it. Added so it is a continuation base: the base's high is within ${SC.flatBase.baseHighNearPct}% of the 52-week high and today's close is above its 200 DMA.`,
+  { id:'flatBase', name:'Flat Base', cat:'Bases and Continuation', bias:'Bullish', min:150,
+    rule: () => `${SC.flatBase.minWeeks} to ${SC.flatBase.maxWeeks} weeks of sideways trade no deeper than ${SC.flatBase.maxDepthPct}%, starting at a six-month high after an advance of ${SC.flatBase.runPct}% or more.`,
+    how: () => `The longest window of ${SC.flatBase.minWeeks}–${SC.flatBase.maxWeeks} weeks whose lowest close is within ${SC.flatBase.maxDepthPct}% of its highest; that high is the highest close of the last ${SC.flatBase.highWindow} sessions (six months) and the base opens within ${SC.flatBase.startNearHighPct}% of it; the close on the day the base began is at least ${SC.flatBase.runPct}% above the lowest close of the ${SC.flatBase.runLookback} sessions before it.`,
     test(x){
-      const n = x.n, c = x.c;
-      if(!(c[n-1] > x.sma(200,n-1))) return null;
-      let best = 0;
-      for(let w=SC.flatBase.minWeeks*5; w<=SC.flatBase.maxWeeks*5; w+=5){
-        const h = x.hiOf(n-w, n-1), l = x.loOf(n-w, n-1);
-        if((1 - l.v/h.v)*100 <= SC.flatBase.maxDepthPct) best = w;
+      const n = x.n, c = x.c, F = SC.flatBase;
+      const hi6 = x.hiOf(n - F.highWindow, n-1).v;
+      for(let w=F.maxWeeks*5; w>=F.minWeeks*5; w-=5){
+        const s = n - w, h = x.hiOf(s, n-1), l = x.loOf(s, n-1);
+        if((1 - l.v/h.v)*100 > F.maxDepthPct) continue;                    // sideways, no deeper than 15%
+        if(h.v < hi6) continue;                                             // the base's high must BE the six-month high
+        if(c[s] < h.v*(1 - F.startNearHighPct/100)) continue;               // ...and the base starts at it
+        const pre = x.loOf(s - F.runLookback, s);
+        const run = (c[s]/pre.v - 1)*100;
+        if(run < F.runPct) continue;                                        // after an advance of 20%+
+        return { detail: `${w/5}-week flat base, ${fp((1-l.v/h.v)*100)} deep (${fx(l.v)}–${fx(h.v)}), starting at the 6-month high after a ${fp(run)} run`, viz: { sma:[50,200], items:[{ k:'seg', a:pre.i, ya:pre.v, b:s, yb:c[s], label:'+' + fp(run) + ' run', tone:'green' }, { k:'zone', a:s, b:n-1, lo:l.v, hi:h.v, label:(w/5) + '-wk flat base', tone:'blue' }] } };
       }
-      if(!best) return null;
-      const s = n - best, h = x.hiOf(s, n-1), l = x.loOf(s, n-1);
-      const pre = x.loOf(s - SC.flatBase.runLookback, s);
-      const run = (c[s]/pre.v - 1)*100;                       // how far up it already was when the base began
-      if(run < SC.flatBase.runPct) return null;
-      if(h.v < x.hiOf(n-252, n-1).v*(1 - SC.flatBase.baseHighNearPct/100)) return null;
-      return { detail: `${best/5}-week flat base, ${fp((1-l.v/h.v)*100)} deep (${fx(l.v)}–${fx(h.v)}), entered after a ${fp(run)} run`, viz: { sma:[50,200], items:[{ k:'seg', a:pre.i, ya:pre.v, b:s, yb:c[s], label:'+' + fp(run) + ' run', tone:'green' }, { k:'zone', a:s, b:n-1, lo:l.v, hi:h.v, label:(best/5) + '-wk flat base', tone:'blue' }] } };
+      return null;
     } },
-  { id:'vcp', name:'Volatility Contraction (VCP)', cat:'Bases and Continuation', bias:'Bullish', min:205,
-    rule: () => `After a ${SC.vcp.risePct}% rise over six months, two to four shrinking pullbacks, the last under ${SC.vcp.lastMaxDepthPct}% deep.`,
-    how: () => `From the highest close of the last ${SC.vcp.window} sessions (reached after a ${SC.vcp.risePct}%+ rise from the lowest close of the ${SC.vcp.riseLookback} sessions before it), pullbacks are counted with a ${SC.vcp.swingPct}% swing threshold. Needs ${SC.vcp.minContractions}–${SC.vcp.maxContractions} of them, each shallower than the previous, the last under ${SC.vcp.lastMaxDepthPct}%. Added so it is a coil and not a slide: today's close is within ${SC.vcp.maxBelowPeakPct}% of that peak and above its 200 DMA.`,
+  { id:'vcp', name:'Volatility Contraction (VCP)', cat:'Bases and Continuation', bias:'Bullish', min:150,
+    rule: () => `After a rise of ${SC.vcp.risePct}% or more over the six months into the base, two to four pullbacks from the same resistance, each shallower than the last, with the latest no deeper than ${SC.vcp.lastMaxDepthPct}%. The base starts at the high of that rise, not under an older, higher one.`,
+    how: () => `Peak = highest close of the last ${SC.vcp.window} sessions and of the whole stored year (so never under an older high), reached after a ${SC.vcp.risePct}%+ rise from the lowest close of the ${SC.vcp.riseLookback} sessions before it. Pullbacks are counted with a ${SC.vcp.swingPct}% swing threshold; each must start within ${SC.vcp.resistTolPct}% of the peak (the same resistance), be shallower than the previous one and bottom at a HIGHER low. ${SC.vcp.minContractions}–${SC.vcp.maxContractions} pullbacks, the last under ${SC.vcp.lastMaxDepthPct}% deep.`,
     test(x){
       const a = vcpAnalyze(x);
-      return a ? { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')} after a ${fp(a.rise)} rise`, viz: a.viz } : null;
+      return a ? { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')} from the same resistance, each with a higher low, after a ${fp(a.rise)} rise`, viz: a.viz } : null;
     } },
-  { id:'vcpPivot', name:'VCP Near Pivot', cat:'Bases and Continuation', bias:'Bullish', min:205,
-    rule: () => `A volatility contraction closing within ${SC.vcp.pivotWithinPct}% of the high of its last pullback.`,
+  { id:'vcpPivot', name:'VCP Near Pivot', cat:'Bases and Continuation', bias:'Bullish', min:150,
+    rule: () => `A volatility contraction whose latest close sits within ${SC.vcp.pivotWithinPct}% of the pivot, the high of its final pullback.`,
     how: () => `A VCP (above) whose latest close is within ${SC.vcp.pivotWithinPct}% of the swing high that began its last pullback — the pivot.`,
     test(x){
       const a = vcpAnalyze(x);
       if(!a) return null;
       const last = x.c[x.n-1], off = (last/a.lastHigh - 1)*100;
       if(Math.abs(off) > SC.vcp.pivotWithinPct) return null;
-      return { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')}; close ${fx(last)} is ${fp(off)} from the pivot ${fx(a.lastHigh)}`, viz: a.viz };
+      return { detail: `${a.K} pullbacks ${a.depths.map(fp).join(' → ')}, higher lows; close ${fx(last)} is ${fp(off)} from the pivot ${fx(a.lastHigh)}`, viz: a.viz };
     } },
-  { id:'htf', name:'High Tight Flag (Power Play)', cat:'Bases and Continuation', bias:'Bullish', min:100,
-    rule: () => `Roughly doubled in eight weeks or less, then held within ${SC.htf.holdPct}% of the top.`,
-    how: () => `Highest close of the last ${SC.htf.window} sessions is at least ${SC.htf.doubleRatio}× the lowest close of the ${SC.htf.withinSessions} sessions (8 weeks) before it, and no close since has fallen more than ${SC.htf.holdPct}% below it. It must be at least ${SC.htf.minFlagSessions} sessions old.`,
+  { id:'htf', name:'High Tight Flag (Power Play)', cat:'Bases and Continuation', bias:'Bullish', min:135,
+    rule: () => `The price roughly doubles in eight weeks or less to a six-month high, then holds within ${SC.htf.holdPct}% of the top for two to six weeks.`,
+    how: () => `The highest close of the last ${SC.htf.highWindow} sessions (six months) is at least ${SC.htf.doubleRatio}× the lowest close of the ${SC.htf.withinSessions} sessions (8 weeks) before it; since that peak, ${SC.htf.minFlagSessions}–${SC.htf.maxFlagSessions} sessions (2–6 weeks) have passed and no close has fallen more than ${SC.htf.holdPct}% below it.`,
     test(x){
       const n = x.n;
-      const pk = x.hiOf(n - SC.htf.window, n-1), S = n-1-pk.i;
-      if(S < SC.htf.minFlagSessions) return null;
+      const pk = x.hiOf(n - SC.htf.highWindow, n-1), S = n-1-pk.i;
+      if(S < SC.htf.minFlagSessions || S > SC.htf.maxFlagSessions) return null;
       const lo = x.loOf(pk.i - SC.htf.withinSessions, pk.i);
       if(pk.v / lo.v < SC.htf.doubleRatio) return null;
       const fl = x.loOf(pk.i, n-1);
       if(fl.v < pk.v*(1 - SC.htf.holdPct/100)) return null;
-      return { detail: `Rose ${fp((pk.v/lo.v-1)*100)} in ${Math.round((pk.i-lo.i)/5*10)/10} weeks to ${fx(pk.v)}; since then held within ${fp((1-fl.v/pk.v)*100)} of the top for ${S} sessions`, viz: { sma:[50], items:[{ k:'seg', a:lo.i, ya:lo.v, b:pk.i, yb:pk.v, label:'+' + fp((pk.v/lo.v-1)*100), tone:'green' }, { k:'zone', a:pk.i, b:n-1, lo:fl.v, hi:pk.v, label:'Flag', tone:'blue' }, { k:'hline', a:pk.i, b:n-1, y:pk.v*(1 - SC.htf.holdPct/100), label:SC.htf.holdPct + '% floor', dashed:true, tone:'red' }] } };
+      return { detail: `Rose ${fp((pk.v/lo.v-1)*100)} in ${Math.round((pk.i-lo.i)/5*10)/10} weeks to the 6-month high ${fx(pk.v)}; since then held within ${fp((1-fl.v/pk.v)*100)} of the top for ${S} sessions`, viz: { sma:[50], items:[{ k:'seg', a:lo.i, ya:lo.v, b:pk.i, yb:pk.v, label:'+' + fp((pk.v/lo.v-1)*100), tone:'green' }, { k:'zone', a:pk.i, b:n-1, lo:fl.v, hi:pk.v, label:'Flag', tone:'blue' }, { k:'hline', a:pk.i, b:n-1, y:pk.v*(1 - SC.htf.holdPct/100), label:SC.htf.holdPct + '% floor', dashed:true, tone:'red' }] } };
     } },
   { id:'bullFlag', name:'Bull Flag', cat:'Bases and Continuation', bias:'Bullish', min:205,
-    rule: () => `A run of ${SC.bullFlag.runPct}% or more, then a tight channel giving back under half of it.`,
-    how: () => `Peak = highest close of the last ${SC.bullFlag.peakWindow} sessions, ${SC.bullFlag.minFlag}–${SC.bullFlag.maxFlag} sessions ago. Pole = rise of ${SC.bullFlag.runPct}%+ from the lowest close in the ${SC.bullFlag.poleSessions} sessions before the peak. Flag = since the peak, closes stay within ${SC.bullFlag.channelPct}% of it and give back less than half the pole. Added so it is a continuation pattern: today's close is above its 200 DMA.`,
+    rule: () => `A steep run of ${SC.bullFlag.runPct}% or more, then a tight channel drifting sideways or down that gives back under half of it, more slowly than the run was made.`,
+    how: () => `Peak = highest close of the last ${SC.bullFlag.peakWindow} sessions, ${SC.bullFlag.minFlag}–${SC.bullFlag.maxFlag} sessions ago. Pole = rise of ${SC.bullFlag.runPct}%+ from the lowest close in the ${SC.bullFlag.poleSessions} sessions before the peak. Flag = since the peak the closes stay within ${SC.bullFlag.channelPct}% of it, give back less than half the pole, drift sideways or down (slope at most +${SC.bullFlag.maxDriftPctPerSession}% a session) and lose ground more slowly (per session) than the pole gained it. Added so it is a continuation pattern: today's close is above its 200 DMA.`,
     test(x){
-      const n = x.n, B = SC.bullFlag;
-      if(!(x.c[n-1] > x.sma(200,n-1))) return null;
+      const n = x.n, c = x.c, B = SC.bullFlag;
+      if(!(c[n-1] > x.sma(200,n-1))) return null;
       const pk = x.hiOf(n - B.peakWindow, n-1), S = n-1-pk.i;
       if(S < B.minFlag || S > B.maxFlag) return null;
       const st = x.loOf(pk.i - B.poleSessions, pk.i);
@@ -3315,33 +3327,49 @@ const SCANS = [
       const giveBack = (pk.v - fl.v) / (pk.v - st.v);
       const range = (1 - fl.v/pk.v)*100;
       if(giveBack >= B.maxGiveBackFrac || range > B.channelPct) return null;
-      return { detail: `${fp(run)} run to ${fx(pk.v)}, then ${S} sessions in a ${fp(range)} channel (gave back ${Math.round(giveBack*100)}% of the run)`, viz: { sma:[50,200], items:[{ k:'seg', a:st.i, ya:st.v, b:pk.i, yb:pk.v, label:'Pole +' + fp(run), tone:'green' }, { k:'zone', a:pk.i, b:n-1, lo:fl.v, hi:pk.v, label:'Flag', tone:'blue' }] } };
+      // drifting sideways or down: least-squares slope of the flag's closes, as % of the peak per session
+      let sx=0, sy=0, sxy=0, sxx=0; const m = S + 1;
+      for(let k=0; k<m; k++){ const y = c[pk.i+k]/pk.v*100; sx += k; sy += y; sxy += k*y; sxx += k*k; }
+      const slope = (m*sxy - sx*sy) / (m*sxx - sx*sx);
+      if(slope > B.maxDriftPctPerSession) return null;
+      // ...and slower than the run was made
+      if(range/S >= run/Math.max(1, pk.i - st.i)) return null;
+      return { detail: `${fp(run)} run to ${fx(pk.v)} in ${pk.i-st.i} sessions, then ${S} sessions in a ${fp(range)} channel drifting ${slope>=0?'flat':'down'} (gave back ${Math.round(giveBack*100)}% of the run)`, viz: { sma:[50,200], items:[{ k:'seg', a:st.i, ya:st.v, b:pk.i, yb:pk.v, label:'Pole +' + fp(run), tone:'green' }, { k:'zone', a:pk.i, b:n-1, lo:fl.v, hi:pk.v, label:'Flag', tone:'blue' }] } };
     } },
   { id:'darvas', name:'Darvas Box', cat:'Bases and Continuation', bias:'Bullish', min:150,
-    rule: () => 'A new 52-week high that held, then a low that held. Price is still in that box.',
-    how: () => `Top = the 52-week closing high, set within the last ${SC.darvas.window} sessions and not exceeded since (held at least ${SC.darvas.minHold*2} sessions). Bottom = the lowest close since, set at least ${SC.darvas.minHold} sessions ago and not undercut. Box no deeper than ${SC.darvas.maxDepthPct}%. Price is inside the box (no close above the top).`,
+    rule: () => 'A new 52-week high that has held for three sessions, the first low after it that held for three, and the price still inside that box. A later low under the box ends it.',
+    how: () => `Top = the highest close of the year, set within the last ${SC.darvas.window} sessions and not exceeded for at least ${SC.darvas.minHold} sessions. Bottom = the first swing low after it (a close under the session before) that no close undercut for ${SC.darvas.minHold} sessions. The box stands while no later close is under the bottom and price has not closed above the top.`,
     test(x){
-      const n = x.n, D = SC.darvas;
+      const n = x.n, c = x.c, D = SC.darvas;
       const top = x.hiOf(n - D.window, n-1), hi52 = x.hiOf(n-252, n-1);
-      if(top.v < hi52.v) return null;
-      const S = n-1-top.i;
-      if(S < D.minHold*2) return null;
-      const low = x.loOf(top.i+1, n-1);
-      if(n-1-low.i < D.minHold) return null;
-      const depth = (1 - low.v/top.v)*100;
-      if(depth > D.maxDepthPct) return null;
-      return { detail: `Box ${fx(low.v)}–${fx(top.v)} (${fp(depth)} deep): top set ${S} sessions ago and held, bottom set ${n-1-low.i} sessions ago and held`, viz: { sma:[50], items:[{ k:'zone', a:top.i, b:n-1, lo:low.v, hi:top.v, label:'Darvas box', tone:'blue' }, { k:'mark', i:top.i, y:top.v, label:'Top', tone:'green' }, { k:'mark', i:low.i, y:low.v, label:'Bottom', tone:'red' }] } };
+      if(top.v < hi52.v) return null;                                       // a NEW 52-week high
+      if(n-1-top.i < D.minHold) return null;                                // that held for three sessions
+      let lowI = -1;
+      for(let j=top.i+1; j<=n-1-D.minHold; j++){                            // the first low after it that held for three
+        if(c[j] < c[j-1]){
+          let held = true;
+          for(let k=1; k<=D.minHold; k++) if(c[j+k] < c[j]){ held = false; break; }
+          if(held){ lowI = j; break; }
+        }
+      }
+      if(lowI < 0) return null;
+      const bottom = c[lowI];
+      for(let j=lowI+1; j<n; j++) if(c[j] < bottom) return null;            // a later low under the box ends it
+      if(c[n-1] > top.v) return null;
+      return { detail: `Box ${fx(bottom)}–${fx(top.v)} (${fp((1-bottom/top.v)*100)} deep): top set ${n-1-top.i} sessions ago and held, bottom set ${n-1-lowI} sessions ago and held`, viz: { sma:[50], items:[{ k:'zone', a:top.i, b:n-1, lo:bottom, hi:top.v, label:'Darvas box', tone:'blue' }, { k:'mark', i:top.i, y:top.v, label:'Top', tone:'green' }, { k:'mark', i:lowI, y:bottom, label:'Bottom', tone:'red' }] } };
     } },
   { id:'stage4', name:'Stage 4 Breakdown', cat:'Breakouts and Trend', bias:'Bearish', min:215,
-    rule: () => `Broke three months of support in the last ${SC.stage4.lookback} sessions, below a falling 150-day average.`,
-    how: () => `A close below the lowest close of the prior ${SC.stage4.supportSessions} sessions (three months), within the last ${SC.stage4.lookback} sessions; today's close is under the 150 DMA, which is lower than ${SC.stage4.fallingOver} sessions ago.`,
+    rule: () => `A stock that was near its 52-week high within three months loses its 150-day average, which has turned down, and within six weeks closes under three months of support. The break came in the last ${SC.stage4.lookback} sessions.`,
+    how: () => `The highest close of the last ${SC.stage4.nearHighWithin} sessions was within ${SC.stage4.nearHighPct}% of the 52-week high; today's close is under the 150 DMA, which is lower than ${SC.stage4.fallingOver} sessions ago; within the last ${SC.stage4.lookback} sessions a close fell below the lowest close of the prior ${SC.stage4.supportSessions} sessions (three months).`,
     test(x){
       const n = x.n, c = x.c;
+      const hi52 = x.hiOf(n-252, n-1).v, recentHi = x.hiOf(n - SC.stage4.nearHighWithin, n-1).v;
+      if(recentHi < hi52*(1 - SC.stage4.nearHighPct/100)) return null;
       const s150 = x.sma(150,n-1), s150p = x.sma(150,n-1-SC.stage4.fallingOver);
       if(!(c[n-1] < s150 && s150 < s150p)) return null;
       for(let d=0; d<SC.stage4.lookback; d++){
         const i = n-1-d, sup = x.loOf(i - SC.stage4.supportSessions, i-1);
-        if(c[i] < sup.v) return { detail: `Closed ${fx(c[i])} below ${SC.stage4.supportSessions}-session support ${fx(sup.v)} ${scanWhen(d)}; under a falling 150 DMA (${fx(s150)})`, viz: { sma:[150], items:[{ k:'hline', a:i-SC.stage4.supportSessions, b:n-1, y:sup.v, label:'3-month support ' + fx(sup.v), dashed:true, tone:'amber' }, { k:'mark', i, y:c[i], label:'Breakdown', tone:'red' }] } };
+        if(c[i] < sup.v) return { detail: `Closed ${fx(c[i])} below ${SC.stage4.supportSessions}-session support ${fx(sup.v)} ${scanWhen(d)}; under a falling 150 DMA (${fx(s150)}); had been within ${fp((1-recentHi/hi52)*100)} of the 52-wk high in the last 3 months`, viz: { sma:[150], items:[{ k:'hline', a:i-SC.stage4.supportSessions, b:n-1, y:sup.v, label:'3-month support ' + fx(sup.v), dashed:true, tone:'amber' }, { k:'mark', i, y:c[i], label:'Breakdown', tone:'red' }] } };
       }
       return null;
     } }
@@ -3561,7 +3589,7 @@ function scanChartSvg(sym, e, viz, opt){
   const c = e.c, n = c.length, ph = priceHistory;
   const W = opt.w, H = opt.h, mini = !!opt.mini;
   const padL = 6, padR = mini ? 6 : 58, padT = mini ? 6 : 12, padB = mini ? 6 : 22;
-  const volH = (!mini && opt.vol) ? Math.round(H*0.14) : 0;
+  const volH = opt.vol ? Math.round(H*(mini ? 0.22 : 0.24)) : 0;
   const plotW = W - padL - padR, plotH = H - padT - padB - volH;
   // visible window
   const idx = vizIndices(viz);
@@ -3649,17 +3677,30 @@ function scanChartSvg(sym, e, viz, opt){
   });
   // last close marker
   g += `<circle cx="${xs(n-1)}" cy="${ys(c[n-1])}" r="${mini?2.5:3.5}" style="fill:var(--text)"/>`;
-  // volume strip (last 50 sessions only — that is all that is stored)
+  // volume strip — bold solid bars (green up day / red down day). A SPIKE (>= 1.5x the prior-50-session average)
+  // is drawn at full strength with an amber outline, and labelled with its multiple on the large chart.
   if(volH){
-    const v = e.v, vn = v.length, vmax = Math.max.apply(null, v.slice(Math.max(0, vn - cnt))) || 1, base = H - padB;
-    const bw = Math.max(1, plotW / cnt * 0.7);
-    for(let j=0; j<vn; j++){
-      const i = n - vn + j;
-      if(i < start || !v[j]) continue;
-      const bh = v[j] / vmax * (volH - 4), up = i === 0 || c[i] >= c[i-1];
-      g += `<rect x="${xs(i) - bw/2}" y="${base - bh}" width="${bw}" height="${bh}" style="fill:${up?'var(--green)':'var(--red)'}" fill-opacity="0.45"/>`;
+    const v = e.v, vn = v.length, off = n - vn, base = H - padB, SPIKE = 1.5;
+    const avgAt = j => { let t = 0, k = 0; for(let q=Math.max(0, j-50); q<j; q++){ if(v[q]){ t += v[q]; k++; } } return k >= 20 ? t / k : null; };
+    let vsum = 0, vk = 0, vmaxRaw = 0;
+    for(let i=start; i<n; i++){ const j = i - off; if(j >= 0 && v[j]){ vsum += v[j]; vk++; if(v[j] > vmaxRaw) vmaxRaw = v[j]; } }
+    const vmean = vk ? vsum / vk : 1;
+    const vcap = Math.min(vmaxRaw, vmean * 4) || 1;               // one giant day must not flatten every other bar
+    const top = base - volH + (mini ? 2 : 14), span = base - top;
+    const bw = Math.max(1.6, plotW / cnt * 0.86);
+    const avgPts = [];
+    g += `<line x1="${padL}" x2="${padL+plotW}" y1="${base}" y2="${base}" style="stroke:var(--line)" stroke-width="1"/>`;
+    for(let i=start; i<n; i++){
+      const j = i - off;
+      if(j < 0 || !v[j]) continue;
+      const up = i === 0 || c[i] >= c[i-1], a = avgAt(j), spike = !!(a && v[j] >= SPIKE * a);
+      const bh = Math.max(1, Math.min(1, v[j] / vcap) * span), x = xs(i) - bw/2;
+      g += `<rect x="${x.toFixed(1)}" y="${(base-bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" style="fill:${up?'var(--green)':'var(--red)'}${spike?';stroke:var(--amber)':''}" fill-opacity="${spike?1:0.72}" stroke-width="${spike?1.6:0}"/>`;
+      if(spike && !mini && v[j] / a >= 2) g += `<text x="${xs(i).toFixed(1)}" y="${(base-bh-3).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="bold" style="fill:var(--amber)">${(v[j]/a).toFixed(1)}×</text>`;
+      if(a) avgPts.push((avgPts.length ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + (base - Math.min(1, a / vcap) * span).toFixed(1));
     }
-    g += `<text x="${padL+2}" y="${base - volH + 8}" font-size="9" style="fill:var(--text-dim)">Volume (last ${vn} sessions)</text>`;
+    if(!mini && avgPts.length > 1) g += `<path d="${avgPts.join('')}" fill="none" style="stroke:var(--text)" stroke-width="1.1" stroke-dasharray="3 2" stroke-opacity="0.75"/>`;
+    if(!mini) g += `<text x="${padL+2}" y="${base - volH + 9}" font-size="10" style="fill:var(--text-dim)">Volume · dashed = 50-session average · amber outline = spike ≥ ${SPIKE}× average</text>`;
   }
   // hover layer (large only)
   if(!mini) g += `<line id="ch-x" x1="0" x2="0" y1="${padT}" y2="${padT+plotH}" style="stroke:var(--text-dim)" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>` +
@@ -3687,12 +3728,21 @@ function bindChartHover(svgHost, sym, e, geom){
 }
 
 // ----- chart grid + modal -----
+// Today's volume as a multiple of the prior-50-session average (null if not enough volume history)
+function scanVolRatio(e){
+  const v = e.v, vn = v.length;
+  if(vn < 21 || !v[vn-1]) return null;
+  let t = 0, k = 0;
+  for(let q=Math.max(0, vn-51); q<vn-1; q++){ if(v[q]){ t += v[q]; k++; } }
+  return k >= 20 ? v[vn-1] / (t / k) : null;
+}
 function scanChartCardHtml(r, idx){
   const e = priceHistory.s[r.sym];
-  const { svg } = scanChartSvg(r.sym, e, r.viz, { w: 300, h: 150, mini: true });
+  const { svg } = scanChartSvg(r.sym, e, r.viz, { w: 300, h: 170, mini: true, vol: true });
   const chg = e.c.length > 1 ? (e.c[e.c.length-1] / e.c[e.c.length-2] - 1) * 100 : null;
+  const vr = scanVolRatio(e);
   return `<div class="scan-chart-card" onclick="openScanChart(${idx})">
-    <div class="scc-head"><span class="scc-sym">${escapeHtml(r.sym)}${r.isNew ? ' <span class="scan-new">NEW</span>' : ''}</span>
+    <div class="scc-head"><span class="scc-sym">${escapeHtml(r.sym)}${r.isNew ? ' <span class="scan-new">NEW</span>' : ''}${vr!=null && vr>=1.5 ? ` <span class="vol-badge" title="Today's volume vs its 50-session average">VOL ${vr.toFixed(1)}×</span>` : ''}</span>
       <span class="scc-px">${fx(r.close)} <span class="${chg==null?'':(chg>=0?'pos':'neg')}">${chg==null?'':(chg>=0?'+':'')+chg.toFixed(1)+'%'}</span></span></div>
     <div class="scc-name">${escapeHtml(r.name || '')}</div>
     ${svg}
@@ -3721,38 +3771,71 @@ function ensureScanChartModal(){
   }
   return m;
 }
+let scanChartTab = 'pattern';   // 'pattern' | 'tv'
+function setScanChartTab(t){ scanChartTab = t; renderScanChartModal(); }
 function renderScanChartModal(){
   const r = scanLastList[scanChartIdx];
   if(!r) return;
   const s = SCANS.find(x=>x.id===scanOpen), e = priceHistory.s[r.sym];
   const m = ensureScanChartModal();
-  const chart = scanChartSvg(r.sym, e, r.viz, { w: 940, h: 440, bars: scanChartBars, vol: true });
   const watched = watchlist.includes(r.sym), q = escapeHtml(r.sym).replace(/'/g, "\\'");
-  const smaLegend = ((r.viz && r.viz.sma) || []).map(k=>`<span class="lg"><i style="background:${SMA_COLOR[k]||'var(--text-dim)'}"></i>${k} DMA</span>`).join('');
+  const tvSym = 'NSE:' + r.sym.replace(/[&-]/g, '_');          // for the "Open in TradingView" link (your own account has NSE data)
+  const tvEmbed = 'BSE:' + r.sym.replace(/[&-]/g, '_');        // TradingView's free embed does not serve NSE stocks, but does serve the BSE listing
+  const hi52 = Math.max.apply(null, e.c), vr = scanVolRatio(e);
+  const chips = [
+    r.rs != null ? `RS ${r.rs}` : null,
+    r.crore != null ? formatCrore(r.crore) : null,
+    r.turnover != null ? `Turnover ₹${r.turnover.toFixed(1)} Cr/day` : null,
+    `${fp((1 - r.close/hi52)*100)} below 52-wk high`,
+    vr != null ? `Volume today ${vr.toFixed(1)}× avg` : null
+  ].filter(Boolean).map((t,i)=>`<span class="chip${t.startsWith('Volume') && vr>=1.5 ? ' chip-hot' : ''}">${escapeHtml(t)}</span>`).join('');
   const bar = (label, v) => `<button class="${scanChartBars===v?'active':''}" onclick="setScanChartBars(${v})">${label}</button>`;
+  let body = '', chart = null;
+  if(scanChartTab === 'tv'){
+    body = `<div id="tv-scan-host" class="tv-scan-host"></div><div class="save-note">TradingView's free embedded chart of the <b>BSE listing</b> (TradingView does not allow NSE stocks in embeds; prices are near-identical to NSE). If a stock has no BSE listing under the same ticker it shows "symbol isn't available" — use <b>Open in TradingView</b> (NSE, in your own account). It cannot draw this scan's pattern — use the Pattern tab for that.</div>`;
+  } else {
+    chart = scanChartSvg(r.sym, e, r.viz, { w: 1000, h: 500, bars: scanChartBars, vol: true });
+    const smaLegend = ((r.viz && r.viz.sma) || []).map(k=>`<span class="lg"><i style="background:${SMA_COLOR[k]||'var(--text-dim)'}"></i>${k} DMA</span>`).join('');
+    body = `<div class="scan-chart-ctl"><span>Range:</span>${bar('Pattern', null)}${bar('3M', 63)}${bar('6M', 126)}${bar('1Y', 252)}
+        <span class="lg"><i style="background:var(--text)"></i>Close</span>${smaLegend}</div>
+      <div id="scan-chart-host">${chart.svg}</div>
+      <div class="save-note">Closing prices adjusted for splits/bonuses/dividends — the same series the scan was run on. Hover for values · ← → to step through matches.</div>`;
+  }
   m.innerHTML = `<div class="scan-modal-panel">
     <div class="scan-modal-top">
       <div>
         <div class="scans-title" style="font-size:20px;">${escapeHtml(r.sym)} <span style="font-size:13px; font-weight:normal; color:var(--text-dim);">${escapeHtml(r.name || '')}</span>
           ${r.isNew ? '<span class="scan-new">NEW</span>' : ''}</div>
-        <div class="save-note" style="margin:2px 0 0;">${escapeHtml(s.name)} <span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span> · ${scanChartIdx+1} of ${scanLastList.length} · close ${fx(r.close)}${r.crore!=null ? ' · ' + formatCrore(r.crore) : ''}${r.rs!=null ? ' · RS ' + r.rs : ''}</div>
+        <div class="save-note" style="margin:2px 0 0;">${escapeHtml(s.name)} <span class="scan-bias ${scanBiasClass(s.bias)}">${s.bias}</span> · ${scanChartIdx+1} of ${scanLastList.length} · close ${fx(r.close)}</div>
       </div>
       <div class="scan-modal-actions">
         <button class="ghost small" onclick="stepScanChart(-1)" title="Previous (←)">‹ Prev</button>
         <button class="ghost small" onclick="stepScanChart(1)" title="Next (→)">Next ›</button>
         <button class="ghost small" ${watched?'disabled':''} onclick="addScanToWatchlist('${q}')">${watched?'✓ In watchlist':'+ Watch'}</button>
-        <a class="ghost-link" href="https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(r.sym.replace(/[&-]/g,'_'))}" target="_blank" rel="noopener noreferrer">TradingView ↗</a>
+        <a class="ghost-link" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSym)}" target="_blank" rel="noopener noreferrer" title="Opens the full chart in your own, signed-in TradingView">Open in TradingView ↗</a>
         <button class="ghost small" onclick="closeScanChart()" title="Close (Esc)">✕</button>
       </div>
     </div>
+    <div class="scan-chips">${chips}</div>
     <div class="scan-modal-why">${escapeHtml(r.detail)}</div>
-    <div class="scan-chart-ctl"><span>Range:</span>${bar('Pattern', null)}${bar('3M', 63)}${bar('6M', 126)}${bar('1Y', 252)}
-      <span class="lg"><i style="background:var(--text)"></i>Close</span>${smaLegend}</div>
-    <div id="scan-chart-host">${chart.svg}</div>
-    <div class="save-note">Closing prices adjusted for splits/bonuses/dividends — the same series the scan was run on. Hover for values · ← → to step through matches.</div>
+    <div class="scan-tabs"><button class="${scanChartTab==='pattern'?'active':''}" onclick="setScanChartTab('pattern')">Pattern chart</button><button class="${scanChartTab==='tv'?'active':''}" onclick="setScanChartTab('tv')">Candles · TradingView (BSE)</button></div>
+    ${body}
   </div>`;
   m.style.display = 'flex';
-  bindChartHover(document.getElementById('scan-chart-host'), r.sym, e, chart.geom);
+  if(scanChartTab === 'tv'){
+    if(typeof TradingView === 'undefined'){
+      document.getElementById('tv-scan-host').innerHTML = '<div class="empty">TradingView\'s script did not load (an ad-blocker or privacy setting can block it). Use "Open in TradingView" instead.</div>';
+    } else {
+      new TradingView.widget({
+        container_id: 'tv-scan-host', autosize: true, symbol: tvEmbed, interval: 'D', range: '12M',
+        timezone: 'Asia/Kolkata', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+        style: '1', locale: 'en', hide_side_toolbar: false, allow_symbol_change: false, save_image: false,
+        studies: ['Volume@tv-basicstudies']
+      });
+    }
+  } else {
+    bindChartHover(document.getElementById('scan-chart-host'), r.sym, e, chart.geom);
+  }
 }
 
 function renderScanDetail(){

@@ -243,7 +243,7 @@ function computeBreadthUpdate(resp, priorState) {
 // in index.html. Up to 252 split/bonus/dividend-adjusted closes + 50 volumes per Nifty 750 stock. NSE adjusts
 // PREV_CLOSE on the ex-date of a corporate action, so a PREV_CLOSE that differs from our stored last close
 // means the stored series is rescaled by that ratio. ----
-const PH_DAYS = 252, PH_VOL = 50;
+const PH_DAYS = 252, PH_VOL = 252;
 // Next CALENDAR day: NSE holds occasional weekend special sessions (Budget day, Muhurat trading) that a weekday-only walk would skip.
 function nextDayIso(iso) {
   const d = new Date(iso + 'T00:00:00Z');
